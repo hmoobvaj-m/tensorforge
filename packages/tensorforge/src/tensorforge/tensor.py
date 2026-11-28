@@ -1,7 +1,8 @@
-"""CPU-backed tensor representation, storage ownership, and arithmetic."""
+"""CPU-backed tensor representation, arithmetic, and shape transformations."""
 
 from __future__ import annotations
 
+from operator import index
 from types import NotImplementedType
 from typing import Literal, cast
 
@@ -71,6 +72,11 @@ class Tensor:
     def nbytes(self) -> int:
         return self._data.nbytes
 
+    @property
+    def T(self) -> Tensor:
+        """Return a tensor with all axes reversed."""
+        return self.transpose()
+
     def numpy(self) -> NumericArray:
         """Return an independent copy of the tensor's numerical data."""
         return self._data.copy(order="C")
@@ -80,6 +86,28 @@ class Tensor:
         if self.size != 1:
             raise ValueError("item() requires a tensor with exactly one element")
         return self._data.item()
+
+    def reshape(self, *shape: int) -> Tensor:
+        """Change shape, preserving row-major element order."""
+        if any(dimension < -1 for dimension in shape):
+            raise ValueError("Reshape dimensions must be nonnegative or -1")
+        return Tensor(self._data.reshape(shape, order="C"))
+
+    def transpose(self, *axes: int) -> Tensor:
+        """Permute all axes, reversing their order if no axes are supplied."""
+        return Tensor(self._data.transpose(axes or None))
+
+    def flatten(self) -> Tensor:
+        """Collapse all dimensions into a one-dimensional tensor."""
+        return self.reshape(-1)
+
+    def squeeze(self, axis: int | tuple[int, ...] | None = None) -> Tensor:
+        """Remove singleton dimensions, optionally restricted to specific axes."""
+        return Tensor(self._data.squeeze(axis=axis))
+
+    def unsqueeze(self, axis: int) -> Tensor:
+        """Insert a singleton dimension at the specified axis."""
+        return Tensor(np.expand_dims(self._data, axis=index(axis)))
 
     def _binary(self, other: object, op: np.ufunc, *, reverse: bool = False) -> Tensor | NotImplementedType:
         """Apply an element-wise operation without mutating either operand."""
