@@ -11,6 +11,7 @@ from numpy.typing import ArrayLike, DTypeLike, NDArray
 
 from tensorforge._autograd import Edge
 from tensorforge._autograd import backward as run_backward
+from tensorforge._grad_rules import binary_pullback, negative_pullback
 
 NumericArray = NDArray[np.bool_ | np.integer | np.floating]
 _ReductionAxis = int | tuple[int, ...] | None
@@ -42,14 +43,6 @@ def _validate_dtype(dtype: np.dtype[np.generic]) -> None:
 def _reduction_axes(axis: _ReductionAxis) -> tuple[int, ...] | None:
     """Normalize explicit axes to avoid scalar-specific NumPy shortcuts."""
     return axis if axis is None or isinstance(axis, tuple) else (axis,)
-
-
-def _binary_edge(parent: Tensor, factor: _Operand, op: np.ufunc, dtype: np.dtype[np.generic]) -> Edge:
-    if op is np.add:
-        return Edge(parent, lambda gradient: gradient)
-
-    multiplier = np.asarray(factor, dtype=dtype)
-    return Edge(parent, lambda gradient: cast(NumericArray, np.asarray(np.multiply(gradient, multiplier))))
 
 
 class Tensor:
@@ -234,18 +227,15 @@ class Tensor:
 
         tracked = self.requires_grad or (isinstance(other, Tensor) and other.requires_grad)
 
-        if tracked and op not in (np.add, np.multiply):
-            raise NotImplementedError(f"Gradient tracking for {op.__name__} is not implemented")
-
         left, right = (operand, self._data) if reverse else (self._data, operand)
         result = Tensor(op(left, right), requires_grad=tracked)
 
         edges: list[Edge] = []
 
         if self.requires_grad:
-            edges.append(_binary_edge(self, operand, op, result.dtype))
+            edges.append(Edge(self, binary_pullback(op, left, right, result._data, wrt_left=not reverse)))
         if isinstance(other, Tensor) and other.requires_grad:
-            edges.append(_binary_edge(other, self._data, op, result.dtype))
+            edges.append(Edge(other, binary_pullback(op, left, right, result._data, wrt_left=reverse)))
 
         result._edges = tuple(edges)
         return result
@@ -281,8 +271,12 @@ class Tensor:
         return self._binary(other, np.power, reverse=True)
 
     def __neg__(self) -> Tensor:
-        self._require_untracked("negative")
-        return Tensor(np.negative(self._data))
+        result = Tensor(np.negative(self._data), requires_grad=self.requires_grad)
+
+        if self.requires_grad:
+            result._edges = (Edge(self, negative_pullback),)
+
+        return result
 
     def __matmul__(self, other: object) -> Tensor | NotImplementedType:
         if not isinstance(other, Tensor):
