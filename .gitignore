@@ -1,0 +1,52 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+.venv-*/
+venv/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Static analysis
+.ruff_cache/
+.pyright/
+.mypy_cache/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Datasets and generated artifacts
+/data/
+/artifacts/
+/checkpoints/
+/outputs/
+/runs/
+
+# Trained model artifacts
+*.pt
+*.pth
+*.onnx
+*.safetensors
+
+# Local editor configuration
+.vscode/*.local.json
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
