@@ -1,4 +1,4 @@
-"""CPU-backed tensor representation, arithmetic, and shape transformations."""
+"""CPU-backed tensor representation and numerical operations."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import numpy as np
 from numpy.typing import ArrayLike, DTypeLike, NDArray
 
 NumericArray = NDArray[np.bool_ | np.integer | np.floating]
+_ReductionAxis = int | tuple[int, ...] | None
 
 _SUPPORTED_DTYPES = (
     np.bool_,
@@ -32,6 +33,11 @@ _SUPPORTED_DTYPES = (
 def _validate_dtype(dtype: np.dtype[np.generic]) -> None:
     if dtype.type not in _SUPPORTED_DTYPES:
         raise TypeError(f"Unsupported tensor dtype: {dtype}")
+
+
+def _reduction_axes(axis: _ReductionAxis) -> tuple[int, ...] | None:
+    """Normalize explicit axes to avoid scalar-specific NumPy shortcuts."""
+    return axis if axis is None or isinstance(axis, tuple) else (axis,)
 
 
 class Tensor:
@@ -109,6 +115,28 @@ class Tensor:
         """Insert a singleton dimension at the specified axis."""
         return Tensor(np.expand_dims(self._data, axis=index(axis)))
 
+    def sum(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
+        """Sum elements over the specified axes."""
+        return Tensor(self._data.sum(axis=_reduction_axes(axis), keepdims=keepdims))
+
+    def mean(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
+        """Compute the arithmetic mean over the specified axes."""
+        return Tensor(self._data.mean(axis=_reduction_axes(axis), keepdims=keepdims))
+
+    def max(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
+        """Find the maximum value over the specified axes."""
+        return Tensor(self._data.max(axis=_reduction_axes(axis), keepdims=keepdims))
+
+    def min(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
+        """Find the minimum value over the specified axes."""
+        return Tensor(self._data.min(axis=_reduction_axes(axis), keepdims=keepdims))
+
+    def matmul(self, other: Tensor) -> Tensor:
+        """Compute a vector, matrix, or batched matrix product."""
+        if not isinstance(other, Tensor):
+            raise TypeError("matmul() requires another Tensor")
+        return Tensor(np.matmul(self._data, other._data))
+
     def _binary(self, other: object, op: np.ufunc, *, reverse: bool = False) -> Tensor | NotImplementedType:
         """Apply an element-wise operation without mutating either operand."""
         if isinstance(other, Tensor):
@@ -156,3 +184,13 @@ class Tensor:
 
     def __neg__(self) -> Tensor:
         return Tensor(np.negative(self._data))
+
+    def __matmul__(self, other: object) -> Tensor | NotImplementedType:
+        if not isinstance(other, Tensor):
+            return NotImplemented
+        return self.matmul(other)
+
+    def __rmatmul__(self, other: object) -> Tensor | NotImplementedType:
+        if not isinstance(other, Tensor):
+            return NotImplemented
+        return other.matmul(self)
