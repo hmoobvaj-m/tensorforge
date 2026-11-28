@@ -1,4 +1,4 @@
-"""CPU-backed tensor representation and numerical operations."""
+"""CPU-backed tensor representation, numerical operations, and gradient tracking."""
 
 from __future__ import annotations
 
@@ -9,8 +9,12 @@ from typing import Literal, cast
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike, NDArray
 
+from tensorforge._autograd import Edge
+from tensorforge._autograd import backward as run_backward
+
 NumericArray = NDArray[np.bool_ | np.integer | np.floating]
 _ReductionAxis = int | tuple[int, ...] | None
+_Operand = NumericArray | np.generic | bool | int | float
 
 _SUPPORTED_DTYPES = (
     np.bool_,
@@ -40,19 +44,37 @@ def _reduction_axes(axis: _ReductionAxis) -> tuple[int, ...] | None:
     return axis if axis is None or isinstance(axis, tuple) else (axis,)
 
 
+def _binary_edge(parent: Tensor, factor: _Operand, op: np.ufunc, dtype: np.dtype[np.generic]) -> Edge:
+    if op is np.add:
+        return Edge(parent, lambda gradient: gradient)
+
+    multiplier = np.asarray(factor, dtype=dtype)
+    return Edge(parent, lambda gradient: cast(NumericArray, np.asarray(np.multiply(gradient, multiplier))))
+
+
 class Tensor:
     """A multidimensional numerical array with independently owned CPU storage."""
 
     __array_ufunc__ = None
 
-    def __init__(self, data: ArrayLike, *, dtype: DTypeLike | None = None) -> None:
+    def __init__(
+        self, data: ArrayLike, *, dtype: DTypeLike | None = None, requires_grad: bool = False
+    ) -> None:
         array = np.asarray(data)
         _validate_dtype(array.dtype)
 
         target_dtype = array.dtype if dtype is None else np.dtype(dtype)
         _validate_dtype(target_dtype)
 
+        if not isinstance(requires_grad, bool):
+            raise TypeError("requires_grad must be a bool")
+        if requires_grad and not np.issubdtype(target_dtype, np.floating):
+            raise TypeError("Gradient tracking requires a floating-point dtype")
+
         self._data = cast(NumericArray, np.array(array, dtype=target_dtype, copy=True, order="C"))
+        self._requires_grad = requires_grad
+        self._grad: NumericArray | None = None
+        self._edges: tuple[Edge, ...] = ()
 
     @property
     def shape(self) -> tuple[int, ...]:
@@ -79,6 +101,19 @@ class Tensor:
         return self._data.nbytes
 
     @property
+    def requires_grad(self) -> bool:
+        return self._requires_grad
+
+    @property
+    def is_leaf(self) -> bool:
+        return not self._edges
+
+    @property
+    def grad(self) -> Tensor | None:
+        """Return a detached copy of the accumulated leaf gradient."""
+        return None if self._grad is None else Tensor(self._grad)
+
+    @property
     def T(self) -> Tensor:
         """Return a tensor with all axes reversed."""
         return self.transpose()
@@ -93,14 +128,51 @@ class Tensor:
             raise ValueError("item() requires a tensor with exactly one element")
         return self._data.item()
 
+    def detach(self) -> Tensor:
+        """Return an independently owned tensor without graph history."""
+        return Tensor(self._data)
+
+    def zero_grad(self) -> None:
+        """Clear this tensor's accumulated gradient."""
+        self._grad = None
+
+    def backward(self, gradient: Tensor | None = None) -> None:
+        """Backpropagate a scalar seed or an explicit output-shaped gradient."""
+        if not self.requires_grad:
+            raise RuntimeError("backward() requires a gradient-tracked tensor")
+
+        if gradient is None:
+            if self.ndim != 0:
+                raise ValueError("Non-scalar outputs require an explicit gradient")
+            seed = cast(NumericArray, np.ones_like(self._data))
+        else:
+            if not isinstance(gradient, Tensor):
+                raise TypeError("gradient must be a Tensor")
+            if gradient.requires_grad:
+                raise ValueError("Higher-order differentiation is not supported")
+            if gradient.shape != self.shape:
+                raise ValueError("Gradient shape must match the output shape")
+            if gradient.dtype != self.dtype:
+                raise TypeError("Gradient dtype must match the output dtype")
+
+            seed = gradient.numpy()
+
+        run_backward(self, seed)
+
+    def _require_untracked(self, operation: str) -> None:
+        if self.requires_grad:
+            raise NotImplementedError(f"Gradient tracking for {operation} is not implemented")
+
     def reshape(self, *shape: int) -> Tensor:
         """Change shape, preserving row-major element order."""
+        self._require_untracked("reshape")
         if any(dimension < -1 for dimension in shape):
             raise ValueError("Reshape dimensions must be nonnegative or -1")
         return Tensor(self._data.reshape(shape, order="C"))
 
     def transpose(self, *axes: int) -> Tensor:
         """Permute all axes, reversing their order if no axes are supplied."""
+        self._require_untracked("transpose")
         return Tensor(self._data.transpose(axes or None))
 
     def flatten(self) -> Tensor:
@@ -109,36 +181,47 @@ class Tensor:
 
     def squeeze(self, axis: int | tuple[int, ...] | None = None) -> Tensor:
         """Remove singleton dimensions, optionally restricted to specific axes."""
+        self._require_untracked("squeeze")
         return Tensor(self._data.squeeze(axis=axis))
 
     def unsqueeze(self, axis: int) -> Tensor:
         """Insert a singleton dimension at the specified axis."""
+        self._require_untracked("unsqueeze")
         return Tensor(np.expand_dims(self._data, axis=index(axis)))
 
     def sum(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Sum elements over the specified axes."""
+        self._require_untracked("sum")
         return Tensor(self._data.sum(axis=_reduction_axes(axis), keepdims=keepdims))
 
     def mean(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Compute the arithmetic mean over the specified axes."""
+        self._require_untracked("mean")
         return Tensor(self._data.mean(axis=_reduction_axes(axis), keepdims=keepdims))
 
     def max(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Find the maximum value over the specified axes."""
+        self._require_untracked("max")
         return Tensor(self._data.max(axis=_reduction_axes(axis), keepdims=keepdims))
 
     def min(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Find the minimum value over the specified axes."""
+        self._require_untracked("min")
         return Tensor(self._data.min(axis=_reduction_axes(axis), keepdims=keepdims))
 
     def matmul(self, other: Tensor) -> Tensor:
         """Compute a vector, matrix, or batched matrix product."""
         if not isinstance(other, Tensor):
             raise TypeError("matmul() requires another Tensor")
+
+        self._require_untracked("matmul")
+        other._require_untracked("matmul")
         return Tensor(np.matmul(self._data, other._data))
 
     def _binary(self, other: object, op: np.ufunc, *, reverse: bool = False) -> Tensor | NotImplementedType:
         """Apply an element-wise operation without mutating either operand."""
+        operand: _Operand
+
         if isinstance(other, Tensor):
             operand = other._data
         elif isinstance(other, np.generic):
@@ -149,8 +232,23 @@ class Tensor:
         else:
             return NotImplemented
 
+        tracked = self.requires_grad or (isinstance(other, Tensor) and other.requires_grad)
+
+        if tracked and op not in (np.add, np.multiply):
+            raise NotImplementedError(f"Gradient tracking for {op.__name__} is not implemented")
+
         left, right = (operand, self._data) if reverse else (self._data, operand)
-        return Tensor(op(left, right))
+        result = Tensor(op(left, right), requires_grad=tracked)
+
+        edges: list[Edge] = []
+
+        if self.requires_grad:
+            edges.append(_binary_edge(self, operand, op, result.dtype))
+        if isinstance(other, Tensor) and other.requires_grad:
+            edges.append(_binary_edge(other, self._data, op, result.dtype))
+
+        result._edges = tuple(edges)
+        return result
 
     def __add__(self, other: object) -> Tensor | NotImplementedType:
         return self._binary(other, np.add)
@@ -183,6 +281,7 @@ class Tensor:
         return self._binary(other, np.power, reverse=True)
 
     def __neg__(self) -> Tensor:
+        self._require_untracked("negative")
         return Tensor(np.negative(self._data))
 
     def __matmul__(self, other: object) -> Tensor | NotImplementedType:

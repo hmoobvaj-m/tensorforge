@@ -1,0 +1,77 @@
+"""Internal reverse-mode graph traversal and gradient propagation."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, cast
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from tensorforge.tensor import NumericArray, Tensor
+
+
+@dataclass(frozen=True, slots=True)
+class Edge:
+    parent: Tensor
+    pullback: Callable[[NumericArray], NumericArray]
+
+
+def _topological_order(root: Tensor) -> list[Tensor]:
+    order: list[Tensor] = []
+    visited: set[Tensor] = set()
+    stack = [(root, False)]
+
+    while stack:
+        node, expanded = stack.pop()
+        if expanded:
+            order.append(node)
+            continue
+        if node in visited:
+            continue
+
+        visited.add(node)
+        stack.append((node, True))
+        stack.extend((edge.parent, False) for edge in node._edges)
+
+    return order
+
+
+def sum_to_shape(gradient: NumericArray, shape: tuple[int, ...]) -> NumericArray:
+    """Reverse NumPy broadcasting by summing expanded dimensions."""
+    padded = (1,) * (gradient.ndim - len(shape)) + shape
+    axes = tuple(
+        i
+        for i, (source, target) in enumerate(zip(gradient.shape, padded, strict=True))
+        if target == 1 and source != 1
+    )
+    return cast("NumericArray", np.asarray(gradient.sum(axis=axes, keepdims=True)).reshape(shape))
+
+
+def backward(root: Tensor, seed: NumericArray) -> None:
+    """Propagate a fresh VJP and accumulate only leaf gradients."""
+    pending = {root: seed}
+    leaves: dict[Tensor, NumericArray] = {}
+
+    for node in reversed(_topological_order(root)):
+        gradient = pending.pop(node)
+
+        if node.is_leaf:
+            previous = node._grad
+            total = gradient if previous is None else np.add(previous, gradient)
+            leaves[node] = cast("NumericArray", np.array(total, dtype=node.dtype, copy=True, order="C"))
+            continue
+
+        for edge in node._edges:
+            parent = edge.parent
+            contribution = sum_to_shape(edge.pullback(gradient), parent.shape)
+            contribution = cast("NumericArray", np.asarray(contribution, dtype=parent.dtype))
+
+            if parent in pending:
+                contribution = cast("NumericArray", np.asarray(np.add(pending[parent], contribution)))
+
+            pending[parent] = contribution
+
+    for leaf, gradient in leaves.items():
+        leaf._grad = gradient
