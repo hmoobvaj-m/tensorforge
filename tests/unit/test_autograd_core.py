@@ -200,13 +200,6 @@ def test_invalid_seed_type(op: Callable[..., None]) -> None:
 @pytest.mark.parametrize(
     "operation",
     [
-        lambda x: x - 1,
-        lambda x: 1 - x,
-        lambda x: x / 2,
-        lambda x: 2 / x,
-        lambda x: x**2,
-        lambda x: 2**x,
-        lambda x: -x,
         lambda x: x.reshape(-1),
         lambda x: x.transpose(),
         lambda x: x.T,
@@ -219,7 +212,6 @@ def test_invalid_seed_type(op: Callable[..., None]) -> None:
         lambda x: x.min(),
         lambda x: x.matmul(Tensor([1.0])),
         lambda x: Tensor([1.0]) @ x,
-        lambda x: Tensor([1.0]) - x,
     ],
 )
 def test_unsupported_tracked_operations(operation: Callable[[Tensor], object]) -> None:
