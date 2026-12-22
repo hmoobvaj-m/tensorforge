@@ -15,7 +15,7 @@ PyTorch is restricted to independent reference testing.
 
 - tensor.py exposes the public Tensor API and records graph edges.
 - _autograd.py performs graph traversal and gradient accumulation.
-- _grad_rules.py implements local arithmetic differentiation rules.
+- _grad_rules.py implements local arithmetic and transformation rules.
 
 Graph traversal remains independent of operation-specific mathematics.
 
@@ -54,7 +54,8 @@ Untracked operands do not receive gradient edges.
 ## Differentiation Rules
 
 Supported arithmetic differentiation rules are documented in
-autograd-arithmetic.md.
+autograd-arithmetic.md. See [transformation gradients](tensor-transformations.md#automatic-differentiation)
+for shape and axis operations.
 
 Operations without implemented differentiation rules must explicitly
 reject gradient-tracked execution.

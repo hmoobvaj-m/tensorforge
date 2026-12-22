@@ -200,12 +200,6 @@ def test_invalid_seed_type(op: Callable[..., None]) -> None:
 @pytest.mark.parametrize(
     "operation",
     [
-        lambda x: x.reshape(-1),
-        lambda x: x.transpose(),
-        lambda x: x.T,
-        lambda x: x.flatten(),
-        lambda x: x.squeeze(),
-        lambda x: x.unsqueeze(0),
         lambda x: x.sum(),
         lambda x: x.mean(),
         lambda x: x.max(),

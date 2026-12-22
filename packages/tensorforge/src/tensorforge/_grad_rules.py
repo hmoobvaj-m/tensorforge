@@ -1,8 +1,9 @@
-"""Local vector-Jacobian products for element-wise arithmetic."""
+"""Local vector-Jacobian products for arithmetic and tensor transformations."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from operator import index
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -71,3 +72,19 @@ def binary_pullback(
         return lambda gradient: _array(np.multiply(gradient, _power_exponent_factor(base, exponent, output)))
 
     raise NotImplementedError(f"Gradient tracking for {op.__name__} is not implemented")
+
+
+def reshape_pullback(shape: tuple[int, ...]) -> Callable[[NumericArray], NumericArray]:
+    """Restore the input dimensions while preserving logical element order."""
+    return lambda gradient: gradient.reshape(shape, order="C")
+
+
+def transpose_pullback(axes: tuple[int, ...], ndim: int) -> Callable[[NumericArray], NumericArray]:
+    """Invert the axis order already validated by the forward transpose."""
+    permutation = axes or tuple(reversed(range(ndim)))
+    inverse = [0] * ndim
+    for output_axis, input_axis in enumerate(permutation):
+        # Python indexing accepts the same negative axes as the forward pass.
+        inverse[index(input_axis)] = output_axis
+    order = tuple(inverse)
+    return lambda gradient: gradient.transpose(order)

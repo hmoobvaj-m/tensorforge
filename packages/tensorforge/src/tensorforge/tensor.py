@@ -11,7 +11,7 @@ from numpy.typing import ArrayLike, DTypeLike, NDArray
 
 from tensorforge._autograd import Edge
 from tensorforge._autograd import backward as run_backward
-from tensorforge._grad_rules import binary_pullback, negative_pullback
+from tensorforge._grad_rules import binary_pullback, negative_pullback, reshape_pullback, transpose_pullback
 
 NumericArray = NDArray[np.bool_ | np.integer | np.floating]
 _ReductionAxis = int | tuple[int, ...] | None
@@ -156,17 +156,24 @@ class Tensor:
         if self.requires_grad:
             raise NotImplementedError(f"Gradient tracking for {operation} is not implemented")
 
+    def _reshape_result(self, data: NumericArray) -> Tensor:
+        result = Tensor(data, requires_grad=self.requires_grad)
+        if self.requires_grad:
+            result._edges = (Edge(self, reshape_pullback(self.shape)),)
+        return result
+
     def reshape(self, *shape: int) -> Tensor:
         """Change shape, preserving row-major element order."""
-        self._require_untracked("reshape")
         if any(dimension < -1 for dimension in shape):
             raise ValueError("Reshape dimensions must be nonnegative or -1")
-        return Tensor(self._data.reshape(shape, order="C"))
+        return self._reshape_result(self._data.reshape(shape, order="C"))
 
     def transpose(self, *axes: int) -> Tensor:
         """Permute all axes, reversing their order if no axes are supplied."""
-        self._require_untracked("transpose")
-        return Tensor(self._data.transpose(axes or None))
+        result = Tensor(self._data.transpose(axes or None), requires_grad=self.requires_grad)
+        if self.requires_grad:
+            result._edges = (Edge(self, transpose_pullback(axes, self.ndim)),)
+        return result
 
     def flatten(self) -> Tensor:
         """Collapse all dimensions into a one-dimensional tensor."""
@@ -174,13 +181,11 @@ class Tensor:
 
     def squeeze(self, axis: int | tuple[int, ...] | None = None) -> Tensor:
         """Remove singleton dimensions, optionally restricted to specific axes."""
-        self._require_untracked("squeeze")
-        return Tensor(self._data.squeeze(axis=axis))
+        return self._reshape_result(self._data.squeeze(axis=axis))
 
     def unsqueeze(self, axis: int) -> Tensor:
         """Insert a singleton dimension at the specified axis."""
-        self._require_untracked("unsqueeze")
-        return Tensor(np.expand_dims(self._data, axis=index(axis)))
+        return self._reshape_result(np.expand_dims(self._data, axis=index(axis)))
 
     def sum(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Sum elements over the specified axes."""
