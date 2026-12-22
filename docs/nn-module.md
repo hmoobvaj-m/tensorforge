@@ -70,8 +70,81 @@ Returning an existing tensor unchanged preserves its tracking flag.
 
 Training mode is local to each module.
 
-Child module discovery, recursive mode propagation and serialization
-are deferred. Parameter traversal is local.
+Recursive mode propagation and serialization are deferred.
+
+## Child module registration
+
+Assign a Module to a public attribute or call add_module(name, child).
+
+Child registration uses a separate ordered name registry.
+
+Parameter values and child modules remain ordinary instance attributes.
+
+None reserves an optional child module slot.
+
+Replacing an existing child preserves registration order.
+
+Deleting a child removes its registration.
+
+Delete an existing slot before changing its registration kind.
+
+Failed registration preserves the previous child value.
+
+## Cycle prevention
+
+Module composition forms a directed acyclic graph.
+
+A proposed child must not already reach its prospective parent.
+
+Registration validates reachability using an iterative depth-first
+search before mutating existing model state.
+
+The reachability check examines registered child links directly
+and remains independent of public traversal overrides.
+
+## Module traversal
+
+children() yields distinct immediate child modules.
+
+named_children() also provides their registered names.
+
+modules() includes the current module and its descendants.
+
+named_modules() includes the root under the empty name and uses
+iterative depth-first preorder traversal.
+
+Hierarchical names use periods as path separators.
+
+Traversal preserves registration order.
+
+Shared modules appear once by default.
+
+Use remove_duplicate=False on named iterators to enumerate aliases.
+
+Enumerating all paths may be expensive in heavily shared models.
+
+## Recursive parameter traversal
+
+parameters() and named_parameters() recurse by default.
+
+Pass recurse=False to inspect local parameters only.
+
+Parameter deduplication applies across the complete traversal,
+including different modules referencing one shared parameter.
+
+zero_grad() clears each distinct reachable parameter once.
+
+Ordinary lists and dictionaries do not implicitly register their
+contents.
+
+## Traversal restrictions
+
+Complete traversal before modifying existing registrations.
+
+Direct modification of internal registries is unsupported.
+
+Training and evaluation state remain local until recursive mode
+propagation is implemented.
 
 ## Local parameter registration
 
