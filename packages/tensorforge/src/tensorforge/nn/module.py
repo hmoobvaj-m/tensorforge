@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from keyword import iskeyword
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 from tensorforge.nn.parameter import Parameter
 from tensorforge.tensor import Tensor
@@ -17,13 +17,14 @@ class Module(ABC):
     def __init__(self) -> None:
         self._parameter_names: dict[str, None] = {}
         self._module_names: dict[str, None] = {}
+        self._buffer_persistent: dict[str, bool] = {}
         self._training = True
 
     def _check_initialized(self) -> None:
         if "_parameter_names" not in vars(self):
             raise RuntimeError("Module subclass must call super().__init__()")
 
-    def _validate_name(self, name: str, registry: dict[str, None]) -> None:
+    def _validate_name(self, name: str, registry: Container[str]) -> None:
         """Validate registration names and reject attribute collisions."""
         if not isinstance(name, str):
             raise TypeError("Registration name must be a string")
@@ -45,6 +46,20 @@ class Module(ABC):
 
         object.__setattr__(self, name, parameter)
         self._parameter_names[name] = None
+
+    def register_buffer(self, name: str, tensor: Tensor | None, *, persistent: bool = True) -> None:
+        """Register a tensor by reference or reserve an optional buffer slot."""
+        self._check_initialized()
+        self._validate_name(name, self._buffer_persistent)
+
+        if not isinstance(persistent, bool):
+            raise TypeError("persistent must be a bool")
+
+        if isinstance(tensor, Parameter) or (tensor is not None and not isinstance(tensor, Tensor)):
+            raise TypeError("Expected a non-Parameter Tensor or None")
+
+        object.__setattr__(self, name, tensor)
+        self._buffer_persistent[name] = persistent
 
     def _registered_modules(self) -> Iterator[Module]:
         """Walk registered links once per object without building paths."""
@@ -89,7 +104,10 @@ class Module(ABC):
     def __setattr__(self, name: str, value: Any) -> None:
         state = vars(self)
 
-        if isinstance(value, Parameter) or name in state.get("_parameter_names", {}):
+        if name in state.get("_buffer_persistent", {}):
+            self.register_buffer(name, value, persistent=self._buffer_persistent[name])
+
+        elif isinstance(value, Parameter) or name in state.get("_parameter_names", {}):
             self.register_parameter(name, value)
 
         elif isinstance(value, Module) or name in state.get("_module_names", {}):
@@ -103,6 +121,7 @@ class Module(ABC):
 
         vars(self).get("_parameter_names", {}).pop(name, None)
         vars(self).get("_module_names", {}).pop(name, None)
+        vars(self).get("_buffer_persistent", {}).pop(name, None)
 
     def named_children(
         self,
@@ -167,6 +186,26 @@ class Module(ABC):
         remove_duplicate: bool = True,
     ) -> Iterator[tuple[str, Parameter]]:
         """Yield hierarchical parameter names and parameter objects."""
+        yield from self._named_members("_parameter_names", recurse, remove_duplicate)
+
+    def named_buffers(
+        self, *, recurse: bool = True, remove_duplicate: bool = True
+    ) -> Iterator[tuple[str, Tensor]]:
+        """Yield registered buffers, including nonpersistent ones."""
+        yield from self._named_members("_buffer_persistent", recurse, remove_duplicate)
+
+    def buffers(self, *, recurse: bool = True) -> Iterator[Tensor]:
+        """Yield distinct registered buffer tensors."""
+        for _, tensor in self.named_buffers(recurse=recurse):
+            yield tensor
+
+    def _named_members(
+        self,
+        registry: Literal["_parameter_names", "_buffer_persistent"],
+        recurse: bool,
+        remove_duplicate: bool,
+    ) -> Iterator[tuple[str, Any]]:
+        """Apply the same path and identity rules to both registries."""
         self._check_initialized()
 
         seen: set[int] = set()
@@ -176,7 +215,7 @@ class Module(ABC):
         for path, node in nodes:
             prefix = path + "." if path else ""
 
-            for name in node._parameter_names:
+            for name in vars(node)[registry]:
                 value = vars(node)[name]
 
                 if value is None or (remove_duplicate and id(value) in seen):

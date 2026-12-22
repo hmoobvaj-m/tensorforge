@@ -228,3 +228,20 @@ for future framework-level instrumentation when needed.
 
 Possible extensions include execution hooks, debugging support,
 profiling, and device coordination.
+
+## Registered buffers
+
+Use register_buffer("mean", tensor) for model state such as channel means.
+Plain tensor assignment alone creates an ordinary attribute. Registration
+keeps the original object and its gradient settings. A Parameter cannot
+occupy a buffer slot, even if frozen. Model zero_grad() only clears parameters.
+
+Each slot stores a persistence flag, defaulting to True. Use persistent=False
+for disposable caches. Assignment preserves this flag, including assignment
+of None. Explicit re-registration sets it again. Deletion frees the name.
+Persistence is metadata for future state dictionaries. Serialization is
+outside this milestone.
+
+buffers() and named_buffers() include both persistence kinds, skip None
+and deduplicate by identity. Pass recurse=False for local buffers or use
+named_buffers(remove_duplicate=False) to enumerate all registered paths.
