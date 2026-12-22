@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
@@ -10,6 +12,24 @@ import numpy as np
 
 if TYPE_CHECKING:
     from tensorforge.tensor import NumericArray, Tensor
+
+
+_enabled = ContextVar("tensorforge_grad_enabled", default=True)
+
+
+def is_grad_enabled() -> bool:
+    return _enabled.get()
+
+
+@contextmanager
+def no_grad() -> Iterator[None]:
+    """Disable graph recording in the current execution context."""
+    token = _enabled.set(False)
+
+    try:
+        yield
+    finally:
+        _enabled.reset(token)
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +45,9 @@ def _topological_order(root: Tensor) -> list[Tensor]:
 
     while stack:
         node, expanded = stack.pop()
+
+        if node._released:
+            raise RuntimeError("Graph was released. Recompute the forward pass.")
         if expanded:
             order.append(node)
             continue
@@ -49,12 +72,13 @@ def sum_to_shape(gradient: NumericArray, shape: tuple[int, ...]) -> NumericArray
     return cast("NumericArray", np.asarray(gradient.sum(axis=axes, keepdims=True)).reshape(shape))
 
 
-def backward(root: Tensor, seed: NumericArray) -> None:
+def backward(root: Tensor, seed: NumericArray, *, retain_graph: bool) -> None:
     """Propagate a fresh VJP and accumulate only leaf gradients."""
     pending = {root: seed}
     leaves: dict[Tensor, NumericArray] = {}
 
-    for node in reversed(_topological_order(root)):
+    order = _topological_order(root)
+    for node in reversed(order):
         gradient = pending.pop(node)
 
         if node.is_leaf:
@@ -75,3 +99,9 @@ def backward(root: Tensor, seed: NumericArray) -> None:
 
     for leaf, gradient in leaves.items():
         leaf._grad = gradient
+
+    if not retain_graph:
+        for node in order:
+            if node._edges:
+                node._released = True
+                node._edges = ()

@@ -1,0 +1,93 @@
+from collections.abc import Callable
+
+import numpy as np
+import tensorforge as tf
+from numpy.typing import NDArray
+
+
+def check_grad(
+    fn: Callable[..., tf.Tensor],
+    *values: NDArray[np.float64],
+) -> None:
+    """Compare each input derivative of a smooth scalar objective."""
+    args = [tf.Tensor(v, requires_grad=True) for v in values]
+
+    loss = fn(*args)
+
+    assert loss.shape == () and np.isfinite(loss.item())
+
+    loss.backward(retain_graph=False)
+
+    work = [v.copy() for v in values]
+
+    def evaluate() -> float:
+        with tf.no_grad():
+            return float(fn(*(tf.Tensor(v) for v in work)).item())
+
+    for arg, data in zip(args, work, strict=True):
+        numeric = np.empty_like(data)
+
+        for pos in np.ndindex(data.shape):
+            base = data[pos]
+            h = 1e-5 * max(1.0, abs(float(base)))
+
+            data[pos] = base + h
+            plus = evaluate()
+
+            data[pos] = base - h
+            minus = evaluate()
+
+            data[pos] = base
+
+            numeric[pos] = (plus - minus) / (2 * h)
+
+        assert arg.grad is not None
+
+        actual = arg.grad.numpy()
+
+        assert np.isfinite(actual).all() and np.isfinite(numeric).all()
+
+        np.testing.assert_allclose(
+            actual,
+            numeric,
+            rtol=1e-5,
+            atol=1e-7,
+            strict=True,
+        )
+
+
+def test_regression_gradcheck() -> None:
+    def objective(
+        x: tf.Tensor,
+        w: tf.Tensor,
+        b: tf.Tensor,
+    ) -> tf.Tensor:
+        return ((x @ w + b - 2.0) ** 2).mean()
+
+    rng = np.random.default_rng(55)
+
+    check_grad(
+        objective,
+        rng.normal(size=(3, 2)),
+        rng.normal(size=(2, 4)),
+        rng.normal(size=(4,)),
+    )
+
+
+def test_batched_gradcheck() -> None:
+    def objective(a: tf.Tensor, b: tf.Tensor) -> tf.Tensor:
+        z = (a @ b).transpose(1, 0, 2, 3)
+
+        return (z**2).mean() + z.max(axis=-1).sum() - z.min(axis=2).mean()
+
+    rng = np.random.default_rng(54)
+
+    check_grad(
+        objective,
+        rng.normal(size=(2, 1, 3, 4)),
+        rng.normal(size=(1, 5, 4, 2)),
+    )
+
+
+def test_shared_scalar_gradcheck() -> None:
+    check_grad(lambda x: (x * x + 1.0) / x, np.array(1.7))
