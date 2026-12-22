@@ -70,9 +70,58 @@ Returning an existing tensor unchanged preserves its tracking flag.
 
 Training mode is local to each module.
 
-Automatic parameter registration, child module discovery,
-recursive mode propagation, and serialization are deferred to
-subsequent milestones.
+Child module discovery, recursive mode propagation and serialization
+are deferred. Parameter traversal is local.
+
+## Local parameter registration
+
+Assign a Parameter to a public attribute or call register_parameter.
+
+Names must be public Python identifiers and cannot shadow existing
+attributes or methods.
+
+Use register_parameter("bias", None) to reserve an optional slot.
+
+Assigning None to an existing slot preserves registration order.
+
+Deleting a registered attribute frees its name.
+
+Ordinary attributes remain unregistered.
+
+## Storage and ownership
+
+The registry stores names only. Parameter values live in instance
+attributes.
+
+Replacement preserves registration order. Deletion followed by
+registration appends the name to the registry.
+
+Use normal assignment and deletion. Direct dictionary edits are
+unsupported.
+
+## Parameter traversal
+
+named_parameters() yields the first name per object in registration
+order.
+
+Use remove_duplicate=False to include aliases.
+
+parameters() includes frozen weights and skips empty slots.
+
+zero_grad() visits each distinct parameter once.
+
+Complete iteration before modifying the registry.
+
+## Shared parameters
+
+Multiple attribute names may refer to the same Parameter object.
+
+The autograd engine preserves all derivative contributions.
+
+Parameter enumeration deduplicates by object identity by default.
+
+Independent parameters with identical numerical values remain
+distinct objects.
 
 The initial forward contract returns a single Tensor.
 
