@@ -1,5 +1,7 @@
 """Callable neural network components."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from keyword import iskeyword
@@ -14,69 +16,188 @@ class Module(ABC):
 
     def __init__(self) -> None:
         self._parameter_names: dict[str, None] = {}
+        self._module_names: dict[str, None] = {}
         self._training = True
 
     def _check_initialized(self) -> None:
         if "_parameter_names" not in vars(self):
             raise RuntimeError("Module subclass must call super().__init__()")
 
-    def register_parameter(self, name: str, parameter: Parameter | None) -> None:
-        """Register a local parameter or reserve an optional slot."""
-        self._check_initialized()
-
+    def _validate_name(self, name: str, registry: dict[str, None]) -> None:
+        """Validate registration names and reject attribute collisions."""
         if not isinstance(name, str):
-            raise TypeError("Parameter name must be a string")
+            raise TypeError("Registration name must be a string")
 
         if not name.isidentifier() or name.startswith("_") or iskeyword(name):
             raise ValueError("Expected a public Python identifier")
 
-        if parameter is not None and not isinstance(parameter, Parameter):
-            raise TypeError("Expected a Parameter or None")
-
-        if name not in self._parameter_names:
+        if name not in registry:
             if name in vars(self) or any(name in vars(cls) for cls in type(self).__mro__):
                 raise AttributeError(f"Attribute already exists: {name}")
+
+    def register_parameter(self, name: str, parameter: Parameter | None) -> None:
+        """Register a local parameter or reserve an optional slot."""
+        self._check_initialized()
+        self._validate_name(name, self._parameter_names)
+
+        if parameter is not None and not isinstance(parameter, Parameter):
+            raise TypeError("Expected a Parameter or None")
 
         object.__setattr__(self, name, parameter)
         self._parameter_names[name] = None
 
+    def _reaches(self, target: Module) -> bool:
+        """Check registered links independently of public traversal overrides."""
+        stack: list[Module] = [self]
+        seen: set[int] = set()
+
+        while stack:
+            node = stack.pop()
+
+            if node is target:
+                return True
+
+            if id(node) in seen:
+                continue
+
+            seen.add(id(node))
+
+            for name in node._module_names:
+                child = vars(node)[name]
+
+                if child is not None:
+                    stack.append(child)
+
+        return False
+
+    def add_module(self, name: str, module: Module | None) -> None:
+        """Validate a child before replacing an existing slot."""
+        self._check_initialized()
+        self._validate_name(name, self._module_names)
+
+        if module is not None:
+            if not isinstance(module, Module):
+                raise TypeError("Expected a Module or None")
+
+            module._check_initialized()
+
+            if Module._reaches(module, self):
+                raise ValueError("Child registration would create a cycle")
+
+        object.__setattr__(self, name, module)
+        self._module_names[name] = None
+
     def __setattr__(self, name: str, value: Any) -> None:
-        if isinstance(value, Parameter) or name in vars(self).get("_parameter_names", {}):
+        state = vars(self)
+
+        if isinstance(value, Parameter) or name in state.get("_parameter_names", {}):
             self.register_parameter(name, value)
+
+        elif isinstance(value, Module) or name in state.get("_module_names", {}):
+            self.add_module(name, value)
+
         else:
             object.__setattr__(self, name, value)
 
     def __delattr__(self, name: str) -> None:
         object.__delattr__(self, name)
-        vars(self).get("_parameter_names", {}).pop(name, None)
 
-    def named_parameters(
+        vars(self).get("_parameter_names", {}).pop(name, None)
+        vars(self).get("_module_names", {}).pop(name, None)
+
+    def named_children(
         self,
         *,
         remove_duplicate: bool = True,
-    ) -> Iterator[tuple[str, Parameter]]:
-        """Yield local names and parameters in registration order."""
+    ) -> Iterator[tuple[str, Module]]:
+        """Yield registered immediate children in registration order."""
         self._check_initialized()
 
         seen: set[int] = set()
 
-        for name in self._parameter_names:
-            value = vars(self)[name]
+        for name in self._module_names:
+            child = vars(self)[name]
 
-            if value is None or (remove_duplicate and id(value) in seen):
+            if child is None or (remove_duplicate and id(child) in seen):
                 continue
 
-            seen.add(id(value))
+            seen.add(id(child))
 
-            yield name, value
+            yield name, child
 
-    def parameters(self) -> Iterator[Parameter]:
-        """Yield each local parameter once, including frozen weights."""
-        for _, parameter in self.named_parameters():
+    def children(self) -> Iterator[Module]:
+        """Yield distinct immediate child modules."""
+        for _, child in self.named_children():
+            yield child
+
+    def named_modules(
+        self,
+        *,
+        remove_duplicate: bool = True,
+    ) -> Iterator[tuple[str, Module]]:
+        """Visit the root and descendants in registration-order preorder."""
+        self._check_initialized()
+
+        stack: list[tuple[str, Module]] = [("", self)]
+        seen: set[int] = set()
+
+        while stack:
+            path, node = stack.pop()
+
+            if remove_duplicate and id(node) in seen:
+                continue
+
+            seen.add(id(node))
+
+            yield path, node
+
+            prefix = path + "." if path else ""
+
+            for name, child in reversed(list(node.named_children(remove_duplicate=False))):
+                stack.append((prefix + name, child))
+
+    def modules(self) -> Iterator[Module]:
+        """Yield the root and all distinct descendant modules."""
+        for _, node in self.named_modules():
+            yield node
+
+    def named_parameters(
+        self,
+        *,
+        recurse: bool = True,
+        remove_duplicate: bool = True,
+    ) -> Iterator[tuple[str, Parameter]]:
+        """Yield hierarchical parameter names and parameter objects."""
+        self._check_initialized()
+
+        seen: set[int] = set()
+
+        nodes = self.named_modules(remove_duplicate=remove_duplicate) if recurse else iter([("", self)])
+
+        for path, node in nodes:
+            prefix = path + "." if path else ""
+
+            for name in node._parameter_names:
+                value = vars(node)[name]
+
+                if value is None or (remove_duplicate and id(value) in seen):
+                    continue
+
+                seen.add(id(value))
+
+                yield prefix + name, value
+
+    def parameters(
+        self,
+        *,
+        recurse: bool = True,
+    ) -> Iterator[Parameter]:
+        """Yield distinct parameters including frozen weights."""
+        for _, parameter in self.named_parameters(recurse=recurse):
             yield parameter
 
     def zero_grad(self) -> None:
-        """Clear gradients on each distinct local parameter."""
+        """Reset each distinct reachable parameter once."""
         for parameter in self.parameters():
             parameter.zero_grad()
 

@@ -26,9 +26,9 @@ def test_local_only() -> None:
     m.child = Model()
     m.temp = m(m.input)
 
-    assert list(m.parameters()) == [m.weight, m.bias]
+    assert list(m.parameters(recurse=False)) == [m.weight, m.bias]
 
-    assert list(dict(m.named_parameters())) == [
+    assert list(dict(m.named_parameters(recurse=False))) == [
         "weight",
         "bias",
     ]
