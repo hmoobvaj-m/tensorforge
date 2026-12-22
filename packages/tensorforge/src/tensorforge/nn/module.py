@@ -12,7 +12,7 @@ from tensorforge.tensor import Tensor
 
 
 class Module(ABC):
-    """A callable computation with a local training mode."""
+    """A callable computation with a training mode and registered children."""
 
     def __init__(self) -> None:
         self._parameter_names: dict[str, None] = {}
@@ -46,21 +46,19 @@ class Module(ABC):
         object.__setattr__(self, name, parameter)
         self._parameter_names[name] = None
 
-    def _reaches(self, target: Module) -> bool:
-        """Check registered links independently of public traversal overrides."""
+    def _registered_modules(self) -> Iterator[Module]:
+        """Walk registered links once per object without building paths."""
         stack: list[Module] = [self]
         seen: set[int] = set()
 
         while stack:
             node = stack.pop()
 
-            if node is target:
-                return True
-
             if id(node) in seen:
                 continue
 
             seen.add(id(node))
+            yield node
 
             for name in node._module_names:
                 child = vars(node)[name]
@@ -68,7 +66,8 @@ class Module(ABC):
                 if child is not None:
                     stack.append(child)
 
-        return False
+    def _reaches(self, target: Module) -> bool:
+        return any(node is target for node in Module._registered_modules(self))
 
     def add_module(self, name: str, module: Module | None) -> None:
         """Validate a child before replacing an existing slot."""
@@ -207,13 +206,14 @@ class Module(ABC):
         return self._training
 
     def train(self, mode: bool = True) -> Self:
-        """Set local training behavior without changing gradient recording."""
+        """Set the mode of this module and each distinct registered descendant."""
         self._check_initialized()
 
         if not isinstance(mode, bool):
             raise TypeError("mode must be a bool")
 
-        self._training = mode
+        for node in Module._registered_modules(self):
+            node._training = mode
 
         return self
 

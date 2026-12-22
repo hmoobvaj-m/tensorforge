@@ -6,7 +6,7 @@ Module is the abstract base class for callable neural network
 components in TensorForge.
 
 Subclasses implement forward computation while the base class
-provides a consistent execution interface and local training state.
+provides a consistent execution interface and recursive mode changes.
 
 ## Architecture
 
@@ -66,11 +66,22 @@ Use tf.no_grad() separately to disable recording of new operations.
 
 Returning an existing tensor unchanged preserves its tracking flag.
 
-## Current Scope
+## Recursive mode changes
 
-Training mode is local to each module.
+Each call updates the receiver and every distinct registered descendant.
+A repeated call still reaches children whose mode differs from the parent.
+For example, call model.train() followed by model.encoder.eval() to
+evaluate the encoder while training a classifier head.
 
-Recursive mode propagation and serialization are deferred.
+A shared child has one mode across all paths. The last call reaching it wins.
+Attaching a child preserves its current mode until the next explicit change.
+Removed children are unaffected unless another registered path reaches them.
+
+The iterative walk follows registered links directly and skips empty slots.
+It updates each flag once without invoking child train() overrides.
+Implement mode-dependent computation in forward() using self.training.
+
+Mode changes preserve parameter tracking flags and accumulated gradients.
 
 ## Child module registration
 
@@ -142,9 +153,6 @@ contents.
 Complete traversal before modifying existing registrations.
 
 Direct modification of internal registries is unsupported.
-
-Training and evaluation state remain local until recursive mode
-propagation is implemented.
 
 ## Local parameter registration
 
