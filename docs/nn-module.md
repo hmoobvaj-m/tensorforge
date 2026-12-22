@@ -239,9 +239,26 @@ occupy a buffer slot, even if frozen. Model zero_grad() only clears parameters.
 Each slot stores a persistence flag, defaulting to True. Use persistent=False
 for disposable caches. Assignment preserves this flag, including assignment
 of None. Explicit re-registration sets it again. Deletion frees the name.
-Persistence is metadata for future state dictionaries. Serialization is
-outside this milestone.
+Only persistent buffers participate in state dictionaries.
 
 buffers() and named_buffers() include both persistence kinds, skip None
 and deduplicate by identity. Pass recurse=False for local buffers or use
 named_buffers(remove_duplicate=False) to enumerate all registered paths.
+
+## In-memory state
+
+state_dict() returns detached copies for every registered parameter and
+persistent buffer path. Empty slots are omitted. Shared paths have separate
+snapshots. Modes, gradients and temporary buffers are excluded.
+
+load_state_dict(state) validates keys, tensor types, exact shapes and dtypes
+before writing. A matched destination must be a leaf. With strict=False,
+missing and unexpected keys are reported in LoadResult and unmatched entries
+are skipped. Matching paths to one tensor must provide identical bytes.
+Updating one alias affects every reference to that tensor.
+
+Loading replaces storage once per matched object, preserving identity and
+requires_grad while clearing its gradient. Recompute forward after loading.
+Backward rejects old edges to restored leaves. Untracked constants retain
+their original forward values in existing pullbacks. Load between steps,
+without concurrent model access. File serialization is separate.

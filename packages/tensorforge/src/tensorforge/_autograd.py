@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -36,6 +36,10 @@ def no_grad() -> Iterator[None]:
 class Edge:
     parent: Tensor
     pullback: Callable[[NumericArray], NumericArray]
+    version: int = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "version", self.parent._version)
 
 
 def _topological_order(root: Tensor) -> list[Tensor]:
@@ -56,7 +60,10 @@ def _topological_order(root: Tensor) -> list[Tensor]:
 
         visited.add(node)
         stack.append((node, True))
-        stack.extend((edge.parent, False) for edge in node._edges)
+        for edge in node._edges:
+            if edge.version != edge.parent._version:
+                raise RuntimeError("Tensor changed after forward. Recompute the forward pass.")
+            stack.append((edge.parent, False))
 
     return order
 

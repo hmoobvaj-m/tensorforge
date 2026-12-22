@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Container, Iterator
+from collections.abc import Container, Iterator, Mapping
 from keyword import iskeyword
 from typing import Any, Literal, Self
 
+from tensorforge.nn import _state
 from tensorforge.nn.parameter import Parameter
 from tensorforge.tensor import Tensor
 
@@ -233,6 +234,14 @@ class Module(ABC):
         """Yield distinct parameters including frozen weights."""
         for _, parameter in self.named_parameters(recurse=recurse):
             yield parameter
+
+    def state_dict(self) -> dict[str, Tensor]:
+        """Return independent snapshots of parameters and persistent buffers."""
+        return _state.snapshot(self)
+
+    def load_state_dict(self, state: Mapping[str, Tensor], *, strict: bool = True) -> _state.LoadResult:
+        """Validate the supplied state before restoring existing tensors."""
+        return _state.restore(self, state, strict=strict)
 
     def zero_grad(self) -> None:
         """Reset each distinct reachable parameter once."""
