@@ -15,7 +15,7 @@ PyTorch is restricted to independent reference testing.
 
 - tensor.py exposes the public Tensor API and records graph edges.
 - _autograd.py performs graph traversal and gradient accumulation.
-- _grad_rules.py implements local arithmetic differentiation rules.
+- _grad_rules.py implements local arithmetic and transformation rules.
 
 Graph traversal remains independent of operation-specific mathematics.
 
@@ -54,7 +54,8 @@ Untracked operands do not receive gradient edges.
 ## Differentiation Rules
 
 Supported arithmetic differentiation rules are documented in
-autograd-arithmetic.md.
+autograd-arithmetic.md. See [transformation gradients](tensor-transformations.md#automatic-differentiation)
+for shape and axis operations.
 
 Operations without implemented differentiation rules must explicitly
 reject gradient-tracked execution.
@@ -122,12 +123,24 @@ saved forward values.
 
 ## Graph Lifecycle
 
-Graphs remain available while their tensors are reachable.
+Use with tf.no_grad(): for inference. Recording is context-local and
+restored on exit. Explicit leaf construction honors requires_grad.
+Existing graphs can still run backward inside the context.
 
-Repeated backward execution is supported.
+backward() retains the graph by default for repeated accumulation.
+backward(retain_graph=False) clears all reachable non-leaf edges after
+a successful pass. Shared paths are also released. Run this only on
+the last dependent loss or recompute the forward pass. Released tensors
+retain their values and remain non-leaves. Detach to reuse as constants.
+zero_grad() clears a leaf gradient independently of graph lifetime.
 
-Automatic graph release, concurrent backward execution, and higher-order
-differentiation are outside the current implementation scope.
+Concurrent backward on a shared graph and higher derivatives are unsupported.
+
+## Numerical gradient checks
+
+Tests compare float64 scalar objectives with central differences at
+smooth inputs. Each coordinate costs two forward calls. Use explicit
+subgradient tests at ties and avoid singularities.
 
 ## Numerical Errors
 

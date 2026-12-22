@@ -116,15 +116,22 @@ before shared storage is introduced.
 
 ## Automatic Differentiation
 
-Transformations currently perform forward computation only.
+Each tracked transformation records one edge to its input. The pullback
+needs only shape or axis metadata. It does not save an extra copy of the
+input values or build a dense Jacobian.
 
-Future backward implementations must preserve the original shape and
-axis metadata required to reverse transformations.
+Reshape, flatten, squeeze and unsqueeze preserve row-major element order.
+Their pullback reshapes the incoming gradient to the original input shape.
+Saving the concrete shape avoids inferring dimensions again for empty inputs.
 
-Reshape, flatten, squeeze, and unsqueeze will require restoration of
-the original input shape during backward propagation.
+Transpose moves elements between axes. If the forward permutation is
+(2, 0, 1), the inverse is (1, 2, 0). For an image converted from HWC to
+CHW, the backward pass moves each channel gradient back to its pixel.
+The forward transpose validates axes before the inverse is built.
+The T property uses the same rule with reversed axes.
 
-Transpose will require the inverse axis permutation.
+Use distinct upstream values to test the permutation. An all-ones seed
+cannot detect many ordering errors, especially when axes have equal sizes.
 
 ## Verification
 

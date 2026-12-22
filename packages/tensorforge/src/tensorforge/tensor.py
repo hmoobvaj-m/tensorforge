@@ -9,9 +9,16 @@ from typing import Literal, cast
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike, NDArray
 
-from tensorforge._autograd import Edge
+from tensorforge._autograd import Edge, is_grad_enabled
 from tensorforge._autograd import backward as run_backward
-from tensorforge._grad_rules import binary_pullback, negative_pullback
+from tensorforge._grad_rules import (
+    binary_pullback,
+    matmul_pullback,
+    negative_pullback,
+    reduction_pullback,
+    reshape_pullback,
+    transpose_pullback,
+)
 
 NumericArray = NDArray[np.bool_ | np.integer | np.floating]
 _ReductionAxis = int | tuple[int, ...] | None
@@ -67,6 +74,7 @@ class Tensor:
         self._data = cast(NumericArray, np.array(array, dtype=target_dtype, copy=True, order="C"))
         self._requires_grad = requires_grad
         self._grad: NumericArray | None = None
+        self._released = False
         self._edges: tuple[Edge, ...] = ()
 
     @property
@@ -99,7 +107,7 @@ class Tensor:
 
     @property
     def is_leaf(self) -> bool:
-        return not self._edges
+        return not self._released and not self._edges
 
     @property
     def grad(self) -> Tensor | None:
@@ -129,8 +137,11 @@ class Tensor:
         """Clear this tensor's accumulated gradient."""
         self._grad = None
 
-    def backward(self, gradient: Tensor | None = None) -> None:
+    def backward(self, gradient: Tensor | None = None, *, retain_graph: bool = True) -> None:
         """Backpropagate a scalar seed or an explicit output-shaped gradient."""
+        if not isinstance(retain_graph, bool):
+            raise TypeError("retain_graph must be a bool")
+
         if not self.requires_grad:
             raise RuntimeError("backward() requires a gradient-tracked tensor")
 
@@ -150,23 +161,38 @@ class Tensor:
 
             seed = gradient.numpy()
 
-        run_backward(self, seed)
+        run_backward(self, seed, retain_graph=retain_graph)
 
-    def _require_untracked(self, operation: str) -> None:
-        if self.requires_grad:
-            raise NotImplementedError(f"Gradient tracking for {operation} is not implemented")
+    def _reduce(self, op: str, axis: _ReductionAxis, keepdims: bool) -> Tensor:
+        axes = _reduction_axes(axis)
+        data = getattr(self._data, op)(axis=axes, keepdims=keepdims)
+        result = Tensor(data, requires_grad=is_grad_enabled() and self.requires_grad)
+
+        if result.requires_grad:
+            result._edges = (Edge(self, reduction_pullback(op, self._data, result._data, axes)),)
+
+        return result
+
+    def _reshape_result(self, data: NumericArray) -> Tensor:
+        result = Tensor(data, requires_grad=is_grad_enabled() and self.requires_grad)
+        if result.requires_grad:
+            result._edges = (Edge(self, reshape_pullback(self.shape)),)
+        return result
 
     def reshape(self, *shape: int) -> Tensor:
         """Change shape, preserving row-major element order."""
-        self._require_untracked("reshape")
         if any(dimension < -1 for dimension in shape):
             raise ValueError("Reshape dimensions must be nonnegative or -1")
-        return Tensor(self._data.reshape(shape, order="C"))
+        return self._reshape_result(self._data.reshape(shape, order="C"))
 
     def transpose(self, *axes: int) -> Tensor:
         """Permute all axes, reversing their order if no axes are supplied."""
-        self._require_untracked("transpose")
-        return Tensor(self._data.transpose(axes or None))
+        result = Tensor(
+            self._data.transpose(axes or None), requires_grad=is_grad_enabled() and self.requires_grad
+        )
+        if result.requires_grad:
+            result._edges = (Edge(self, transpose_pullback(axes, self.ndim)),)
+        return result
 
     def flatten(self) -> Tensor:
         """Collapse all dimensions into a one-dimensional tensor."""
@@ -174,42 +200,53 @@ class Tensor:
 
     def squeeze(self, axis: int | tuple[int, ...] | None = None) -> Tensor:
         """Remove singleton dimensions, optionally restricted to specific axes."""
-        self._require_untracked("squeeze")
-        return Tensor(self._data.squeeze(axis=axis))
+        return self._reshape_result(self._data.squeeze(axis=axis))
 
     def unsqueeze(self, axis: int) -> Tensor:
         """Insert a singleton dimension at the specified axis."""
-        self._require_untracked("unsqueeze")
-        return Tensor(np.expand_dims(self._data, axis=index(axis)))
+        return self._reshape_result(np.expand_dims(self._data, axis=index(axis)))
 
     def sum(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Sum elements over the specified axes."""
-        self._require_untracked("sum")
-        return Tensor(self._data.sum(axis=_reduction_axes(axis), keepdims=keepdims))
+        return self._reduce("sum", axis, keepdims)
 
     def mean(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Compute the arithmetic mean over the specified axes."""
-        self._require_untracked("mean")
-        return Tensor(self._data.mean(axis=_reduction_axes(axis), keepdims=keepdims))
+        return self._reduce("mean", axis, keepdims)
 
     def max(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Find the maximum value over the specified axes."""
-        self._require_untracked("max")
-        return Tensor(self._data.max(axis=_reduction_axes(axis), keepdims=keepdims))
+        return self._reduce("max", axis, keepdims)
 
     def min(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Find the minimum value over the specified axes."""
-        self._require_untracked("min")
-        return Tensor(self._data.min(axis=_reduction_axes(axis), keepdims=keepdims))
+        return self._reduce("min", axis, keepdims)
 
     def matmul(self, other: Tensor) -> Tensor:
         """Compute a vector, matrix, or batched matrix product."""
         if not isinstance(other, Tensor):
             raise TypeError("matmul() requires another Tensor")
 
-        self._require_untracked("matmul")
-        other._require_untracked("matmul")
-        return Tensor(np.matmul(self._data, other._data))
+        a, b = self._data, other._data
+
+        result = Tensor(
+            np.matmul(a, b),
+            requires_grad=is_grad_enabled() and (self.requires_grad or other.requires_grad),
+        )
+
+        if not result.requires_grad:
+            return result
+
+        edges: list[Edge] = []
+
+        if self.requires_grad:
+            edges.append(Edge(self, matmul_pullback(a, b, left=True)))
+
+        if other.requires_grad:
+            edges.append(Edge(other, matmul_pullback(a, b, left=False)))
+
+        result._edges = tuple(edges)
+        return result
 
     def _binary(self, other: object, op: np.ufunc, *, reverse: bool = False) -> Tensor | NotImplementedType:
         """Apply an element-wise operation without mutating either operand."""
@@ -228,7 +265,10 @@ class Tensor:
         tracked = self.requires_grad or (isinstance(other, Tensor) and other.requires_grad)
 
         left, right = (operand, self._data) if reverse else (self._data, operand)
-        result = Tensor(op(left, right), requires_grad=tracked)
+        result = Tensor(op(left, right), requires_grad=is_grad_enabled() and tracked)
+
+        if not result.requires_grad:
+            return result
 
         edges: list[Edge] = []
 
@@ -271,9 +311,9 @@ class Tensor:
         return self._binary(other, np.power, reverse=True)
 
     def __neg__(self) -> Tensor:
-        result = Tensor(np.negative(self._data), requires_grad=self.requires_grad)
+        result = Tensor(np.negative(self._data), requires_grad=is_grad_enabled() and self.requires_grad)
 
-        if self.requires_grad:
+        if result.requires_grad:
             result._edges = (Edge(self, negative_pullback),)
 
         return result

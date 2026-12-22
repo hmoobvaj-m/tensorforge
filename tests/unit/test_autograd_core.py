@@ -197,28 +197,6 @@ def test_invalid_seed_type(op: Callable[..., None]) -> None:
         op(Tensor(2.0, requires_grad=True), 1.0)
 
 
-@pytest.mark.parametrize(
-    "operation",
-    [
-        lambda x: x.reshape(-1),
-        lambda x: x.transpose(),
-        lambda x: x.T,
-        lambda x: x.flatten(),
-        lambda x: x.squeeze(),
-        lambda x: x.unsqueeze(0),
-        lambda x: x.sum(),
-        lambda x: x.mean(),
-        lambda x: x.max(),
-        lambda x: x.min(),
-        lambda x: x.matmul(Tensor([1.0])),
-        lambda x: Tensor([1.0]) @ x,
-    ],
-)
-def test_unsupported_tracked_operations(operation: Callable[[Tensor], object]) -> None:
-    with pytest.raises(NotImplementedError):
-        operation(Tensor([2.0], requires_grad=True))
-
-
 def test_deep_graph() -> None:
     x = Tensor(1.0, requires_grad=True)
     result = x

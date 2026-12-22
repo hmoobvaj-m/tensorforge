@@ -1,8 +1,9 @@
-"""Local vector-Jacobian products for element-wise arithmetic."""
+"""Local vector-Jacobian products for tensor operations."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from operator import index
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -71,3 +72,84 @@ def binary_pullback(
         return lambda gradient: _array(np.multiply(gradient, _power_exponent_factor(base, exponent, output)))
 
     raise NotImplementedError(f"Gradient tracking for {op.__name__} is not implemented")
+
+
+def reshape_pullback(shape: tuple[int, ...]) -> Callable[[NumericArray], NumericArray]:
+    """Restore the input dimensions while preserving logical element order."""
+    return lambda gradient: gradient.reshape(shape, order="C")
+
+
+def transpose_pullback(axes: tuple[int, ...], ndim: int) -> Callable[[NumericArray], NumericArray]:
+    """Invert the axis order already validated by the forward transpose."""
+    permutation = axes or tuple(reversed(range(ndim)))
+    inverse = [0] * ndim
+    for output_axis, input_axis in enumerate(permutation):
+        # Python indexing accepts the same negative axes as the forward pass.
+        inverse[index(input_axis)] = output_axis
+    order = tuple(inverse)
+    return lambda gradient: gradient.transpose(order)
+
+
+def reduction_pullback(
+    op: str,
+    x: NumericArray,
+    y: NumericArray,
+    axes: tuple[int, ...] | None,
+) -> Callable[[NumericArray], NumericArray]:
+    """Restore singleton axes before broadcasting a reduction gradient."""
+    dims = tuple(range(x.ndim)) if axes is None else axes
+    kept = list(x.shape)
+
+    for axis in dims:
+        kept[axis] = 1
+
+    shape = tuple(kept)
+
+    def pullback(g: NumericArray) -> NumericArray:
+        seed = g.reshape(shape)
+
+        if op == "sum":
+            return np.broadcast_to(seed, x.shape)
+
+        if op == "mean":
+            count = np.prod([x.shape[i] for i in dims], dtype=np.int64)
+
+            if count == 0:
+                return np.zeros_like(x)
+
+            return np.broadcast_to(seed / count, x.shape)
+
+        extreme = y.reshape(shape)
+        mask = x == extreme
+        ties = mask.sum(axis=dims, keepdims=True)
+        share = seed / np.maximum(ties, 1)
+
+        return _array(np.where(np.isnan(extreme), np.nan, np.where(mask, share, 0)))
+
+    return pullback
+
+
+def matmul_pullback(
+    a: NumericArray,
+    b: NumericArray,
+    *,
+    left: bool,
+) -> Callable[[NumericArray], NumericArray]:
+    """Promote vectors to matrices and undo only the synthetic dimensions."""
+    x = a[None, :] if a.ndim == 1 else a
+    y = b[:, None] if b.ndim == 1 else b
+
+    batch = np.broadcast_shapes(x.shape[:-2], y.shape[:-2])
+    shape = batch + (x.shape[-2], y.shape[-1])
+
+    def pullback(g: NumericArray) -> NumericArray:
+        seed = g.reshape(shape)
+
+        if left:
+            dx = np.matmul(seed, y.swapaxes(-1, -2))
+            return dx.squeeze(-2) if a.ndim == 1 else dx
+
+        dy = np.matmul(x.swapaxes(-1, -2), seed)
+        return dy.squeeze(-1) if b.ndim == 1 else dy
+
+    return pullback
