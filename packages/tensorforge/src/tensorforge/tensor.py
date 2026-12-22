@@ -11,7 +11,14 @@ from numpy.typing import ArrayLike, DTypeLike, NDArray
 
 from tensorforge._autograd import Edge
 from tensorforge._autograd import backward as run_backward
-from tensorforge._grad_rules import binary_pullback, negative_pullback, reshape_pullback, transpose_pullback
+from tensorforge._grad_rules import (
+    binary_pullback,
+    matmul_pullback,
+    negative_pullback,
+    reduction_pullback,
+    reshape_pullback,
+    transpose_pullback,
+)
 
 NumericArray = NDArray[np.bool_ | np.integer | np.floating]
 _ReductionAxis = int | tuple[int, ...] | None
@@ -152,9 +159,15 @@ class Tensor:
 
         run_backward(self, seed)
 
-    def _require_untracked(self, operation: str) -> None:
+    def _reduce(self, op: str, axis: _ReductionAxis, keepdims: bool) -> Tensor:
+        axes = _reduction_axes(axis)
+        data = getattr(self._data, op)(axis=axes, keepdims=keepdims)
+        result = Tensor(data, requires_grad=self.requires_grad)
+
         if self.requires_grad:
-            raise NotImplementedError(f"Gradient tracking for {operation} is not implemented")
+            result._edges = (Edge(self, reduction_pullback(op, self._data, result._data, axes)),)
+
+        return result
 
     def _reshape_result(self, data: NumericArray) -> Tensor:
         result = Tensor(data, requires_grad=self.requires_grad)
@@ -189,32 +202,42 @@ class Tensor:
 
     def sum(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Sum elements over the specified axes."""
-        self._require_untracked("sum")
-        return Tensor(self._data.sum(axis=_reduction_axes(axis), keepdims=keepdims))
+        return self._reduce("sum", axis, keepdims)
 
     def mean(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Compute the arithmetic mean over the specified axes."""
-        self._require_untracked("mean")
-        return Tensor(self._data.mean(axis=_reduction_axes(axis), keepdims=keepdims))
+        return self._reduce("mean", axis, keepdims)
 
     def max(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Find the maximum value over the specified axes."""
-        self._require_untracked("max")
-        return Tensor(self._data.max(axis=_reduction_axes(axis), keepdims=keepdims))
+        return self._reduce("max", axis, keepdims)
 
     def min(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Find the minimum value over the specified axes."""
-        self._require_untracked("min")
-        return Tensor(self._data.min(axis=_reduction_axes(axis), keepdims=keepdims))
+        return self._reduce("min", axis, keepdims)
 
     def matmul(self, other: Tensor) -> Tensor:
         """Compute a vector, matrix, or batched matrix product."""
         if not isinstance(other, Tensor):
             raise TypeError("matmul() requires another Tensor")
 
-        self._require_untracked("matmul")
-        other._require_untracked("matmul")
-        return Tensor(np.matmul(self._data, other._data))
+        a, b = self._data, other._data
+
+        result = Tensor(
+            np.matmul(a, b),
+            requires_grad=self.requires_grad or other.requires_grad,
+        )
+
+        edges: list[Edge] = []
+
+        if self.requires_grad:
+            edges.append(Edge(self, matmul_pullback(a, b, left=True)))
+
+        if other.requires_grad:
+            edges.append(Edge(other, matmul_pullback(a, b, left=False)))
+
+        result._edges = tuple(edges)
+        return result
 
     def _binary(self, other: object, op: np.ufunc, *, reverse: bool = False) -> Tensor | NotImplementedType:
         """Apply an element-wise operation without mutating either operand."""
