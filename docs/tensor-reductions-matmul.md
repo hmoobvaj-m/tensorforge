@@ -117,19 +117,17 @@ contract.
 
 ## Automatic Differentiation
 
-The current implementation supports forward computation only.
+Sum broadcasts the upstream gradient over reduced axes. Mean also divides
+by the number of elements per slice. Empty means preserve the forward
+NumPy behavior and return an empty input gradient.
 
-Future reduction gradients must account for the original input shape,
-reduction axes, and keepdims configuration.
+Max and min split each gradient equally among tied extrema. A NaN
+extremum propagates NaN across its entire slice.
 
-Mean gradients must additionally account for the number of elements
-participating in the reduction.
-
-Maximum and minimum gradients require an explicit policy for tied
-extrema.
-
-Matrix multiplication gradients must account for operand rank,
-transposition, contracted dimensions, and batch broadcasting.
+For Y = A @ B and upstream G, the two contributions are G @ B.T and
+A.T @ G. Transpose only the final two axes. Promote vectors before the
+products, remove synthetic dimensions, then let the engine sum over
+broadcast batch axes.
 
 ## Verification
 
