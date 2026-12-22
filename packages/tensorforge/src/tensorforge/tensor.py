@@ -9,7 +9,7 @@ from typing import Literal, cast
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike, NDArray
 
-from tensorforge._autograd import Edge
+from tensorforge._autograd import Edge, is_grad_enabled
 from tensorforge._autograd import backward as run_backward
 from tensorforge._grad_rules import (
     binary_pullback,
@@ -74,6 +74,7 @@ class Tensor:
         self._data = cast(NumericArray, np.array(array, dtype=target_dtype, copy=True, order="C"))
         self._requires_grad = requires_grad
         self._grad: NumericArray | None = None
+        self._released = False
         self._edges: tuple[Edge, ...] = ()
 
     @property
@@ -106,7 +107,7 @@ class Tensor:
 
     @property
     def is_leaf(self) -> bool:
-        return not self._edges
+        return not self._released and not self._edges
 
     @property
     def grad(self) -> Tensor | None:
@@ -136,8 +137,11 @@ class Tensor:
         """Clear this tensor's accumulated gradient."""
         self._grad = None
 
-    def backward(self, gradient: Tensor | None = None) -> None:
+    def backward(self, gradient: Tensor | None = None, *, retain_graph: bool = True) -> None:
         """Backpropagate a scalar seed or an explicit output-shaped gradient."""
+        if not isinstance(retain_graph, bool):
+            raise TypeError("retain_graph must be a bool")
+
         if not self.requires_grad:
             raise RuntimeError("backward() requires a gradient-tracked tensor")
 
@@ -157,21 +161,21 @@ class Tensor:
 
             seed = gradient.numpy()
 
-        run_backward(self, seed)
+        run_backward(self, seed, retain_graph=retain_graph)
 
     def _reduce(self, op: str, axis: _ReductionAxis, keepdims: bool) -> Tensor:
         axes = _reduction_axes(axis)
         data = getattr(self._data, op)(axis=axes, keepdims=keepdims)
-        result = Tensor(data, requires_grad=self.requires_grad)
+        result = Tensor(data, requires_grad=is_grad_enabled() and self.requires_grad)
 
-        if self.requires_grad:
+        if result.requires_grad:
             result._edges = (Edge(self, reduction_pullback(op, self._data, result._data, axes)),)
 
         return result
 
     def _reshape_result(self, data: NumericArray) -> Tensor:
-        result = Tensor(data, requires_grad=self.requires_grad)
-        if self.requires_grad:
+        result = Tensor(data, requires_grad=is_grad_enabled() and self.requires_grad)
+        if result.requires_grad:
             result._edges = (Edge(self, reshape_pullback(self.shape)),)
         return result
 
@@ -183,8 +187,10 @@ class Tensor:
 
     def transpose(self, *axes: int) -> Tensor:
         """Permute all axes, reversing their order if no axes are supplied."""
-        result = Tensor(self._data.transpose(axes or None), requires_grad=self.requires_grad)
-        if self.requires_grad:
+        result = Tensor(
+            self._data.transpose(axes or None), requires_grad=is_grad_enabled() and self.requires_grad
+        )
+        if result.requires_grad:
             result._edges = (Edge(self, transpose_pullback(axes, self.ndim)),)
         return result
 
@@ -225,8 +231,11 @@ class Tensor:
 
         result = Tensor(
             np.matmul(a, b),
-            requires_grad=self.requires_grad or other.requires_grad,
+            requires_grad=is_grad_enabled() and (self.requires_grad or other.requires_grad),
         )
+
+        if not result.requires_grad:
+            return result
 
         edges: list[Edge] = []
 
@@ -256,7 +265,10 @@ class Tensor:
         tracked = self.requires_grad or (isinstance(other, Tensor) and other.requires_grad)
 
         left, right = (operand, self._data) if reverse else (self._data, operand)
-        result = Tensor(op(left, right), requires_grad=tracked)
+        result = Tensor(op(left, right), requires_grad=is_grad_enabled() and tracked)
+
+        if not result.requires_grad:
+            return result
 
         edges: list[Edge] = []
 
@@ -299,9 +311,9 @@ class Tensor:
         return self._binary(other, np.power, reverse=True)
 
     def __neg__(self) -> Tensor:
-        result = Tensor(np.negative(self._data), requires_grad=self.requires_grad)
+        result = Tensor(np.negative(self._data), requires_grad=is_grad_enabled() and self.requires_grad)
 
-        if self.requires_grad:
+        if result.requires_grad:
             result._edges = (Edge(self, negative_pullback),)
 
         return result
