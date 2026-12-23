@@ -15,6 +15,7 @@ from tensorforge._grad_rules import (
     binary_pullback,
     matmul_pullback,
     negative_pullback,
+    rectifier_pullback,
     reduction_pullback,
     reshape_pullback,
     transpose_pullback,
@@ -50,6 +51,18 @@ def _validate_dtype(dtype: np.dtype[np.generic]) -> None:
 def _reduction_axes(axis: _ReductionAxis) -> tuple[int, ...] | None:
     """Normalize explicit axes to avoid scalar-specific NumPy shortcuts."""
     return axis if axis is None or isinstance(axis, tuple) else (axis,)
+
+
+def _validate_slope(value: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float, np.integer, np.floating)):
+        raise TypeError("negative_slope must be a real scalar")
+
+    slope = float(value)
+
+    if not np.isfinite(slope):
+        raise ValueError("negative_slope must be finite")
+
+    return slope
 
 
 class Tensor:
@@ -228,6 +241,31 @@ class Tensor:
     def min(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Find the minimum value over the specified axes."""
         return self._reduce("min", axis, keepdims)
+
+    def relu(self) -> Tensor:
+        """Clamp negative values to zero."""
+        return self._rectify(None)
+
+    def leaky_relu(self, negative_slope: float = 0.01) -> Tensor:
+        """Scale the nonpositive branch by negative_slope."""
+        return self._rectify(_validate_slope(negative_slope))
+
+    def _rectify(self, slope: float | None) -> Tensor:
+        if self.dtype.kind != "f":
+            raise TypeError("Rectifiers require a floating-point tensor")
+
+        if slope is None:
+            data = np.maximum(self._data, 0)
+        else:
+            data = self._data.copy()
+            np.multiply(self._data, slope, out=data, where=self._data <= 0)
+
+        result = Tensor(data, requires_grad=is_grad_enabled() and self.requires_grad)
+
+        if result.requires_grad:
+            result._edges = (Edge(self, rectifier_pullback(self._data, slope)),)
+
+        return result
 
     def matmul(self, other: Tensor) -> Tensor:
         """Compute a vector, matrix, or batched matrix product."""

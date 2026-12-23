@@ -153,3 +153,18 @@ def matmul_pullback(
         return dy.squeeze(-1) if b.ndim == 1 else dy
 
     return pullback
+
+
+def rectifier_pullback(x: NumericArray, slope: float | None) -> Callable[[NumericArray], NumericArray]:
+    """Cache only the mask and scalar needed by the backward pass."""
+    mask = x <= 0 if slope is None else ~(x > 0)
+
+    def pullback(gradient: NumericArray) -> NumericArray:
+        if slope is None:
+            return _array(np.where(mask, 0, gradient))
+
+        result = gradient.copy()
+        np.multiply(gradient, slope, out=result, where=mask)
+        return result
+
+    return pullback

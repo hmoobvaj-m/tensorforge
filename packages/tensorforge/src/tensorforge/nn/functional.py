@@ -33,3 +33,19 @@ def linear(
     result = x.matmul(weight.transpose(1, 0))
 
     return result if bias is None else result + bias
+
+
+def relu(x: Tensor) -> Tensor:
+    """Apply element-wise ReLU."""
+    if not isinstance(x, Tensor):
+        raise TypeError("Expected a Tensor")
+
+    return x.relu()
+
+
+def leaky_relu(x: Tensor, negative_slope: float = 0.01) -> Tensor:
+    """Apply element-wise Leaky ReLU."""
+    if not isinstance(x, Tensor):
+        raise TypeError("Expected a Tensor")
+
+    return x.leaky_relu(negative_slope)
