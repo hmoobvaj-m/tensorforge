@@ -1,0 +1,35 @@
+"""Stateless neural network operations."""
+
+from tensorforge.tensor import Tensor
+
+
+def linear(
+    x: Tensor,
+    weight: Tensor,
+    bias: Tensor | None = None,
+) -> Tensor:
+    """Apply an affine transform along the last axis of x."""
+    if not isinstance(x, Tensor) or not isinstance(weight, Tensor):
+        raise TypeError("x and weight must be tensors")
+
+    if weight.ndim != 2 or weight.size == 0:
+        raise ValueError("Expected nonempty weight of shape (out_features, in_features)")
+
+    outputs, inputs = weight.shape
+
+    if x.ndim == 0 or x.shape[-1] != inputs:
+        raise ValueError(f"Expected last dimension {inputs}, got shape {x.shape}")
+
+    if weight.dtype.kind != "f" or x.dtype != weight.dtype:
+        raise TypeError("x and weight must have the same floating-point dtype")
+
+    if bias is not None:
+        if not isinstance(bias, Tensor) or bias.dtype != weight.dtype:
+            raise TypeError("bias must be a Tensor with the weight dtype")
+
+        if bias.shape != (outputs,):
+            raise ValueError(f"Expected bias shape ({outputs},), got {bias.shape}")
+
+    result = x.matmul(weight.transpose(1, 0))
+
+    return result if bias is None else result + bias
