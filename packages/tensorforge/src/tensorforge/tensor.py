@@ -74,6 +74,7 @@ class Tensor:
         self._data = cast(NumericArray, np.array(array, dtype=target_dtype, copy=True, order="C"))
         self._requires_grad = requires_grad
         self._grad: NumericArray | None = None
+        self._version = 0
         self._released = False
         self._edges: tuple[Edge, ...] = ()
 
