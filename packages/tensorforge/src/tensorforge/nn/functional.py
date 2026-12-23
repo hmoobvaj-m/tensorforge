@@ -49,3 +49,17 @@ def leaky_relu(x: Tensor, negative_slope: float = 0.01) -> Tensor:
         raise TypeError("Expected a Tensor")
 
     return x.leaky_relu(negative_slope)
+
+
+def sigmoid(x: Tensor) -> Tensor:
+    if not isinstance(x, Tensor):
+        raise TypeError("Expected a Tensor")
+
+    return x.sigmoid()
+
+
+def tanh(x: Tensor) -> Tensor:
+    if not isinstance(x, Tensor):
+        raise TypeError("Expected a Tensor")
+
+    return x.tanh()

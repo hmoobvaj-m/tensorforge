@@ -168,3 +168,17 @@ def rectifier_pullback(x: NumericArray, slope: float | None) -> Callable[[Numeri
         return result
 
     return pullback
+
+
+def sigmoid_pullback(y: NumericArray) -> Callable[[NumericArray], NumericArray]:
+    def pullback(gradient: NumericArray) -> NumericArray:
+        return _array(gradient * (y * (1 - y)))
+
+    return pullback
+
+
+def tanh_pullback(y: NumericArray) -> Callable[[NumericArray], NumericArray]:
+    def pullback(gradient: NumericArray) -> NumericArray:
+        return _array(gradient * (1 - y * y))
+
+    return pullback

@@ -97,3 +97,11 @@ def test_rectifier_gradcheck() -> None:
     x = np.array([-2.0, -0.3, 0.5, 4.0])
     check_grad(lambda t: t.relu().sum(), x)
     check_grad(lambda t: t.leaky_relu(0.2).sum(), x)
+
+
+def test_sigmoid_tanh_gradcheck() -> None:
+    x = np.array([-3.0, -0.2, 0.0, 0.7, 2.0])
+
+    check_grad(lambda t: t.sigmoid().sum(), x)
+    check_grad(lambda t: t.tanh().sum(), x)
+    check_grad(lambda t: (t.sigmoid() * t.tanh()).sum(), x)
