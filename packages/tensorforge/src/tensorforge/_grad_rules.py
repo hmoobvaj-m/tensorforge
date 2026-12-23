@@ -182,3 +182,24 @@ def tanh_pullback(y: NumericArray) -> Callable[[NumericArray], NumericArray]:
         return _array(gradient * (1 - y * y))
 
     return pullback
+
+
+def softmax_pullback(
+    probs: NumericArray,
+    axis: int,
+    *,
+    log: bool,
+) -> Callable[[NumericArray], NumericArray]:
+    """Apply the transposed Jacobian without materializing it."""
+
+    def pullback(gradient: NumericArray) -> NumericArray:
+        g = np.atleast_1d(gradient).astype(probs.dtype, copy=False)
+
+        if log:
+            dx = g - probs * g.sum(axis=axis, keepdims=True)
+        else:
+            dx = probs * (g - (g * probs).sum(axis=axis, keepdims=True))
+
+        return _array(dx.reshape(gradient.shape))
+
+    return pullback

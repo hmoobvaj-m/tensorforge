@@ -105,3 +105,22 @@ def test_sigmoid_tanh_gradcheck() -> None:
     check_grad(lambda t: t.sigmoid().sum(), x)
     check_grad(lambda t: t.tanh().sum(), x)
     check_grad(lambda t: (t.sigmoid() * t.tanh()).sum(), x)
+
+
+def test_softmax_gradcheck() -> None:
+    x = np.array(
+        [
+            [0.1, 0.2, -0.4],
+            [1.0, -2.0, 1.0],
+        ]
+    )
+
+    w = tf.Tensor(
+        [
+            [1.0, -2.0, 3.0],
+            [-4.0, 0.5, 2.0],
+        ]
+    )
+
+    check_grad(lambda t: (t.softmax(1) * w).sum(), x)
+    check_grad(lambda t: (t.log_softmax(0) * w).sum(), x)
