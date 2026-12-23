@@ -18,6 +18,8 @@ from tensorforge._grad_rules import (
     rectifier_pullback,
     reduction_pullback,
     reshape_pullback,
+    sigmoid_pullback,
+    tanh_pullback,
     transpose_pullback,
 )
 
@@ -241,6 +243,43 @@ class Tensor:
     def min(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Find the minimum value over the specified axes."""
         return self._reduce("min", axis, keepdims)
+
+    def sigmoid(self) -> Tensor:
+        """Evaluate sigmoid using only nonpositive exponents."""
+        if self.dtype.kind != "f":
+            raise TypeError("Sigmoid requires a floating-point tensor")
+
+        x = self._data.astype(np.float32) if self.dtype == np.float16 else self._data
+
+        with np.errstate(under="ignore"):
+            z = np.exp(-np.abs(x))
+            data = np.where(x >= 0, 1.0, z) / (1 + z)
+
+            result = Tensor(
+                data,
+                dtype=self.dtype,
+                requires_grad=is_grad_enabled() and self.requires_grad,
+            )
+
+        if result.requires_grad:
+            result._edges = (Edge(self, sigmoid_pullback(result._data)),)
+
+        return result
+
+    def tanh(self) -> Tensor:
+        """Compute the hyperbolic tangent."""
+        if self.dtype.kind != "f":
+            raise TypeError("Tanh requires a floating-point tensor")
+
+        result = Tensor(
+            np.tanh(self._data),
+            requires_grad=is_grad_enabled() and self.requires_grad,
+        )
+
+        if result.requires_grad:
+            result._edges = (Edge(self, tanh_pullback(result._data)),)
+
+        return result
 
     def relu(self) -> Tensor:
         """Clamp negative values to zero."""
