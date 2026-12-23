@@ -2,7 +2,7 @@
 
 from tensorforge.nn import functional
 from tensorforge.nn.module import Module
-from tensorforge.tensor import Tensor, _softmax_axis, _validate_slope
+from tensorforge.tensor import GELUMode, Tensor, _gelu_mode, _softmax_axis, _validate_slope
 
 
 class ReLU(Module):
@@ -45,3 +45,21 @@ class LogSoftmax(Module):
 
     def forward(self, x: Tensor) -> Tensor:
         return functional.log_softmax(x, self.axis)
+
+
+class GELU(Module):
+    """Gaussian Error Linear Unit."""
+
+    def __init__(self, approximate: GELUMode = "none") -> None:
+        super().__init__()
+        self.approximate: GELUMode = _gelu_mode(approximate)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return functional.gelu(x, self.approximate)
+
+
+class SiLU(Module):
+    """Sigmoid Linear Unit."""
+
+    def forward(self, x: Tensor) -> Tensor:
+        return functional.silu(x)

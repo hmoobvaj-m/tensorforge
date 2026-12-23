@@ -203,3 +203,24 @@ def softmax_pullback(
         return _array(dx.reshape(gradient.shape))
 
     return pullback
+
+
+def gelu_pullback(
+    x: NumericArray,
+    gate: NumericArray,
+    use_tanh: bool,
+) -> Callable[[NumericArray], NumericArray]:
+    """Save the local derivative for repeated backward calls."""
+
+    if use_tanh:
+        slope = float(np.sqrt(2 / np.pi)) * (1 + 3 * 0.044715 * x * x)
+
+        derivative = gate + x * (2 * gate * (1 - gate)) * slope
+
+    else:
+        derivative = gate + x * np.exp(-0.5 * x * x) / float(np.sqrt(2 * np.pi))
+
+    def pullback(gradient: NumericArray) -> NumericArray:
+        return _array(gradient * derivative)
+
+    return pullback

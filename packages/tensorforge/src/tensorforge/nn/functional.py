@@ -1,6 +1,6 @@
 """Stateless neural network operations."""
 
-from tensorforge.tensor import Tensor
+from tensorforge.tensor import GELUMode, Tensor
 
 
 def linear(
@@ -77,3 +77,19 @@ def log_softmax(x: Tensor, axis: int = -1) -> Tensor:
         raise TypeError("Expected a Tensor")
 
     return x.log_softmax(axis)
+
+
+def gelu(x: Tensor, approximate: GELUMode = "none") -> Tensor:
+    """Apply exact or tanh-approximated GELU."""
+    if not isinstance(x, Tensor):
+        raise TypeError("Expected a Tensor")
+
+    return x.gelu(approximate)
+
+
+def silu(x: Tensor) -> Tensor:
+    """Apply the sigmoid-weighted linear unit."""
+    if not isinstance(x, Tensor):
+        raise TypeError("Expected a Tensor")
+
+    return x.silu()

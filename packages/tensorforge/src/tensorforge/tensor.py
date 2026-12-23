@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import erfc, sqrt
 from operator import index
 from types import NotImplementedType
 from typing import Literal, cast
@@ -13,6 +14,7 @@ from tensorforge._autograd import Edge, is_grad_enabled
 from tensorforge._autograd import backward as run_backward
 from tensorforge._grad_rules import (
     binary_pullback,
+    gelu_pullback,
     matmul_pullback,
     negative_pullback,
     rectifier_pullback,
@@ -73,6 +75,19 @@ def _softmax_axis(axis: int) -> int:
         raise TypeError("axis must be an integer")
 
     return index(axis)
+
+
+GELUMode = Literal["none", "tanh"]
+
+
+def _gelu_mode(mode: GELUMode) -> GELUMode:
+    if not isinstance(mode, str):
+        raise TypeError("approximate must be a string")
+
+    if mode not in ("none", "tanh"):
+        raise ValueError("approximate must be 'none' or 'tanh'")
+
+    return mode
 
 
 class Tensor:
@@ -304,6 +319,53 @@ class Tensor:
                     Edge(
                         self,
                         softmax_pullback(probs, axis, log=log),
+                    ),
+                )
+
+        return result
+
+    def silu(self) -> Tensor:
+        """Apply the sigmoid-weighted linear unit."""
+        return self * self.sigmoid()
+
+    def gelu(self, approximate: GELUMode = "none") -> Tensor:
+        """Apply exact or tanh-approximated GELU."""
+        mode = _gelu_mode(approximate)
+
+        if self.dtype.kind != "f":
+            raise TypeError("GELU requires a floating-point tensor")
+
+        # Only the gate saturates. Preserve the original linear factor.
+        x = self._data.astype(np.float32) if self.dtype == np.float16 else self._data
+
+        u = np.asarray(np.clip(x, -40.0, 40.0))
+
+        with np.errstate(under="ignore"):
+            if mode == "none":
+                root_two = sqrt(2)
+
+                gate = np.fromiter(
+                    (0.5 * erfc(-float(v) / root_two) for v in u.flat),
+                    dtype=u.dtype,
+                    count=u.size,
+                ).reshape(u.shape)
+
+            else:
+                t = np.tanh(sqrt(2 / np.pi) * u * (1 + 0.044715 * u * u))
+
+                gate = np.asarray(0.5 * (1 + t))
+
+            result = Tensor(
+                x * gate,
+                dtype=self.dtype,
+                requires_grad=is_grad_enabled() and self.requires_grad,
+            )
+
+            if result.requires_grad:
+                result._edges = (
+                    Edge(
+                        self,
+                        gelu_pullback(u, gate, mode == "tanh"),
                     ),
                 )
 
