@@ -91,3 +91,9 @@ def test_batched_gradcheck() -> None:
 
 def test_shared_scalar_gradcheck() -> None:
     check_grad(lambda x: (x * x + 1.0) / x, np.array(1.7))
+
+
+def test_rectifier_gradcheck() -> None:
+    x = np.array([-2.0, -0.3, 0.5, 4.0])
+    check_grad(lambda t: t.relu().sum(), x)
+    check_grad(lambda t: t.leaky_relu(0.2).sum(), x)
