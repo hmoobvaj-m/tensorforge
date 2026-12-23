@@ -124,3 +124,11 @@ def test_softmax_gradcheck() -> None:
 
     check_grad(lambda t: (t.softmax(1) * w).sum(), x)
     check_grad(lambda t: (t.log_softmax(0) * w).sum(), x)
+
+
+def test_gelu_silu_gradcheck() -> None:
+    x = np.array([-3.0, -1.0, 0.0, 0.4, 2.0])
+
+    check_grad(lambda t: t.gelu().sum(), x)
+    check_grad(lambda t: t.gelu("tanh").sum(), x)
+    check_grad(lambda t: t.silu().sum(), x)
