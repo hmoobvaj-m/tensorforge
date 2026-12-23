@@ -95,8 +95,6 @@ def restore(root: Module, state: Mapping[str, Tensor], *, strict: bool) -> LoadR
         plan[id(dest)] = (key, dest, data)
 
     for _, dest, data in plan.values():
-        dest._data = data
-        dest._version += 1
-        dest._grad = None
+        dest._replace_data(data)
 
     return report

@@ -134,6 +134,12 @@ class Tensor:
         """Return an independently owned tensor without graph history."""
         return Tensor(self._data)
 
+    def _replace_data(self, data: NumericArray) -> None:
+        """Take ownership of a validated, independent array for this leaf."""
+        self._data = data
+        self._version += 1
+        self._grad = None
+
     def zero_grad(self) -> None:
         """Clear this tensor's accumulated gradient."""
         self._grad = None
