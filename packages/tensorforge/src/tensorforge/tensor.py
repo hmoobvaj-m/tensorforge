@@ -19,6 +19,7 @@ from tensorforge._grad_rules import (
     reduction_pullback,
     reshape_pullback,
     sigmoid_pullback,
+    softmax_pullback,
     tanh_pullback,
     transpose_pullback,
 )
@@ -65,6 +66,13 @@ def _validate_slope(value: float) -> float:
         raise ValueError("negative_slope must be finite")
 
     return slope
+
+
+def _softmax_axis(axis: int) -> int:
+    if isinstance(axis, (bool, np.bool_)):
+        raise TypeError("axis must be an integer")
+
+    return index(axis)
 
 
 class Tensor:
@@ -243,6 +251,63 @@ class Tensor:
     def min(self, axis: _ReductionAxis = None, *, keepdims: bool = False) -> Tensor:
         """Find the minimum value over the specified axes."""
         return self._reduce("min", axis, keepdims)
+
+    def softmax(self, axis: int = -1) -> Tensor:
+        """Normalize logits into probabilities along one axis."""
+        return self._softmax(axis, log=False)
+
+    def log_softmax(self, axis: int = -1) -> Tensor:
+        """Compute normalized log probabilities directly."""
+        return self._softmax(axis, log=True)
+
+    def _softmax(self, axis: int, *, log: bool) -> Tensor:
+        if self.dtype.kind != "f":
+            raise TypeError("Softmax requires a floating-point tensor")
+
+        axis = _softmax_axis(axis)
+        rank = max(self.ndim, 1)
+
+        if not -rank <= axis < rank:
+            raise IndexError("Softmax axis out of range")
+
+        x = self._data.astype(np.float32) if self.dtype == np.float16 else self._data
+
+        x = np.atleast_1d(x)
+
+        with np.errstate(under="ignore"):
+            shifted = x - np.max(
+                x,
+                axis=axis,
+                keepdims=True,
+                initial=-np.inf,
+            )
+
+            weights = np.exp(shifted)
+
+            total = weights.sum(
+                axis=axis,
+                keepdims=True,
+            )
+
+            data = shifted - np.log(total) if log and x.size else weights / total
+
+            result = Tensor(
+                data.reshape(self.shape),
+                dtype=self.dtype,
+                requires_grad=is_grad_enabled() and self.requires_grad,
+            )
+
+            if result.requires_grad:
+                probs = weights / total if log else data
+
+                result._edges = (
+                    Edge(
+                        self,
+                        softmax_pullback(probs, axis, log=log),
+                    ),
+                )
+
+        return result
 
     def sigmoid(self) -> Tensor:
         """Evaluate sigmoid using only nonpositive exponents."""

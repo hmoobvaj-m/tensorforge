@@ -63,3 +63,17 @@ def tanh(x: Tensor) -> Tensor:
         raise TypeError("Expected a Tensor")
 
     return x.tanh()
+
+
+def softmax(x: Tensor, axis: int = -1) -> Tensor:
+    if not isinstance(x, Tensor):
+        raise TypeError("Expected a Tensor")
+
+    return x.softmax(axis)
+
+
+def log_softmax(x: Tensor, axis: int = -1) -> Tensor:
+    if not isinstance(x, Tensor):
+        raise TypeError("Expected a Tensor")
+
+    return x.log_softmax(axis)
