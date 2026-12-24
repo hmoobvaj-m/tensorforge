@@ -10,9 +10,11 @@ from tensorforge.tensor import NumericArray
 
 
 class SGD(Optimizer):
-    """SGD with optional classical momentum."""
+    """SGD with optional classical or Nesterov momentum."""
 
-    def __init__(self, params: Iterable[Parameter], lr: float, *, momentum: float = 0.0) -> None:
+    def __init__(
+        self, params: Iterable[Parameter], lr: float, *, momentum: float = 0.0, nesterov: bool = False
+    ) -> None:
         if isinstance(lr, bool) or not isinstance(lr, (int, float, np.integer, np.floating)):
             raise TypeError("lr must be a real scalar")
 
@@ -29,9 +31,21 @@ class SGD(Optimizer):
         if not 0 <= self._momentum < 1:
             raise ValueError("momentum must be in [0, 1)")
 
+        if not isinstance(nesterov, bool):
+            raise TypeError("nesterov must be a bool")
+
+        if nesterov and self._momentum == 0:
+            raise ValueError("Nesterov requires positive momentum")
+
+        self._nesterov = nesterov
+
         super().__init__(params)
 
         self._buffers: dict[int, np.ndarray] = {}
+
+    @property
+    def nesterov(self) -> bool:
+        return self._nesterov
 
     @property
     def momentum(self) -> float:
@@ -65,6 +79,11 @@ class SGD(Optimizer):
                         work += self.momentum * previous
 
                     buffers[key] = work.copy()
+
+                    if self.nesterov:
+                        # Keep the uncorrected velocity for the next step.
+                        work *= self.momentum
+                        work += grad._data
 
                 work *= self.lr
 

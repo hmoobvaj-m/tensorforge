@@ -85,6 +85,81 @@ optimizer state.
 A zero learning rate leaves parameters and momentum state
 unchanged.
 
+## Nesterov momentum
+
+    optimizer = optim.SGD(
+        model.parameters(),
+        lr=0.01,
+        momentum=0.9,
+        nesterov=True,
+    )
+
+The keyword-only flag defaults to False and requires a Python
+boolean.
+
+Enabling Nesterov acceleration requires positive momentum below
+one.
+
+### Mathematical definition
+
+For each eligible parameter, the optimizer computes:
+
+    velocity = momentum * previous_velocity + gradient
+
+    direction = gradient + momentum * velocity
+
+    parameter = parameter - learning_rate * direction
+
+The momentum buffer stores the uncorrected velocity.
+
+The corrected direction is temporary and is used only for the
+current parameter update.
+
+### First update
+
+With no previous momentum history, the velocity is initialized
+from the current gradient.
+
+The first update direction is therefore:
+
+    direction = (1 + momentum) * gradient
+
+### Gradient lifecycle
+
+Missing gradients leave existing momentum history unchanged.
+
+Computed zero gradients decay existing velocity and may produce
+nonzero parameter updates.
+
+Calling zero_grad preserves momentum history.
+
+The corrected update uses the existing backward pass.
+
+No additional forward or backward pass is required.
+
+### Numerical behavior
+
+The correction uses the existing float64 working array.
+
+The candidate momentum buffer is saved before applying the
+correction.
+
+Corrected parameter values undergo destination dtype conversion
+and numerical validation before any updates are committed.
+
+A numerical validation failure preserves existing parameter
+values, parameter versions and momentum history.
+
+### Stability
+
+Nesterov acceleration changes the optimization recurrence.
+
+Learning rates that converge under classical momentum may be
+unstable under Nesterov acceleration.
+
+Learning rate and momentum selection must account for the
+objective and the optimization algorithm.
+
 ## Training lifecycle
 
     optimizer.zero_grad()
@@ -220,7 +295,7 @@ retain their gradient-clearing behavior.
 Reference tests compare parameter values and accumulated gradients
 with PyTorch SGD across multiple optimization steps.
 
-Both plain SGD and classical momentum are compared against the
+Plain SGD, classical momentum and Nesterov momentum are compared against the
 reference implementation.
 
 The reference suite covers float32 and float64 arithmetic using
@@ -228,8 +303,8 @@ dtype-appropriate numerical tolerances.
 
 ## Scope
 
-This implementation provides plain SGD and classical momentum.
+This implementation supports plain SGD and both momentum variants.
 
-Nesterov acceleration, weight decay, learning rate
+Weight decay, learning rate
 scheduling and optimizer state serialization are separate
 development milestones.
