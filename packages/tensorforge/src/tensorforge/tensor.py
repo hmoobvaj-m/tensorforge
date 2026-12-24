@@ -13,6 +13,7 @@ from numpy.typing import ArrayLike, DTypeLike, NDArray
 from tensorforge._autograd import Edge, is_grad_enabled
 from tensorforge._autograd import backward as run_backward
 from tensorforge._grad_rules import (
+    abs_pullback,
     binary_pullback,
     gelu_pullback,
     matmul_pullback,
@@ -520,6 +521,24 @@ class Tensor:
 
     def __rpow__(self, other: object) -> Tensor | NotImplementedType:
         return self._binary(other, np.power, reverse=True)
+
+    def abs(self) -> Tensor:
+        """Element-wise magnitude for floating-point tensors."""
+        if self.dtype.kind != "f":
+            raise TypeError("abs requires a floating-point tensor")
+
+        result = Tensor(
+            np.abs(self._data),
+            requires_grad=is_grad_enabled() and self.requires_grad,
+        )
+
+        if result.requires_grad:
+            result._edges = (Edge(self, abs_pullback(self._data)),)
+
+        return result
+
+    def __abs__(self) -> Tensor:
+        return self.abs()
 
     def __neg__(self) -> Tensor:
         result = Tensor(np.negative(self._data), requires_grad=is_grad_enabled() and self.requires_grad)

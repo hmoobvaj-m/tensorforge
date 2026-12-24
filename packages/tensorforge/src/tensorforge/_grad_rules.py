@@ -224,3 +224,9 @@ def gelu_pullback(
         return _array(gradient * derivative)
 
     return pullback
+
+
+def abs_pullback(data: NumericArray) -> Callable[[NumericArray], NumericArray]:
+    """Choose the zero subgradient at the origin."""
+    sign = np.sign(data)
+    return lambda gradient: _array(gradient * sign)

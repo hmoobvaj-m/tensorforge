@@ -132,3 +132,11 @@ def test_gelu_silu_gradcheck() -> None:
     check_grad(lambda t: t.gelu().sum(), x)
     check_grad(lambda t: t.gelu("tanh").sum(), x)
     check_grad(lambda t: t.silu().sum(), x)
+
+
+def test_regression_losses_gradcheck() -> None:
+    x = np.array([[1.0, -2.0], [0.25, 4.0]])
+    y = np.array([[0.5, 1.0], [2.0, -1.0]])
+
+    check_grad(tf.nn.functional.mse_loss, x, y)
+    check_grad(tf.nn.functional.l1_loss, x, y)
