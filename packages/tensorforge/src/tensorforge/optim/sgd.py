@@ -10,9 +10,9 @@ from tensorforge.tensor import NumericArray
 
 
 class SGD(Optimizer):
-    """Plain stochastic gradient descent with a fixed learning rate."""
+    """SGD with optional classical momentum."""
 
-    def __init__(self, params: Iterable[Parameter], lr: float) -> None:
+    def __init__(self, params: Iterable[Parameter], lr: float, *, momentum: float = 0.0) -> None:
         if isinstance(lr, bool) or not isinstance(lr, (int, float, np.integer, np.floating)):
             raise TypeError("lr must be a real scalar")
 
@@ -21,7 +21,21 @@ class SGD(Optimizer):
         if not isfinite(self._lr) or self._lr < 0:
             raise ValueError("lr must be finite and nonnegative")
 
+        if isinstance(momentum, bool) or not isinstance(momentum, (int, float, np.integer, np.floating)):
+            raise TypeError("momentum must be a real scalar")
+
+        self._momentum = float(momentum)
+
+        if not 0 <= self._momentum < 1:
+            raise ValueError("momentum must be in [0, 1)")
+
         super().__init__(params)
+
+        self._buffers: dict[int, np.ndarray] = {}
+
+    @property
+    def momentum(self) -> float:
+        return self._momentum
 
     @property
     def lr(self) -> float:
@@ -34,12 +48,24 @@ class SGD(Optimizer):
 
         pending: list[tuple[Parameter, NumericArray]] = []
 
+        buffers = self._buffers.copy()
+
         with np.errstate(over="raise", invalid="raise", under="ignore"):
             for param, grad in self._iter_gradients():
                 if not np.isfinite(grad._data).all():
                     raise FloatingPointError("Nonfinite SGD gradient")
 
                 work = grad._data.astype(np.float64)
+                if self.momentum:
+                    key = id(param)
+
+                    previous = buffers.get(key)
+
+                    if previous is not None:
+                        work += self.momentum * previous
+
+                    buffers[key] = work.copy()
+
                 work *= self.lr
 
                 np.subtract(param._data, work, out=work)
@@ -53,3 +79,5 @@ class SGD(Optimizer):
 
         for param, data in pending:
             param._replace_data(data, clear_grad=False)
+
+        self._buffers = buffers
