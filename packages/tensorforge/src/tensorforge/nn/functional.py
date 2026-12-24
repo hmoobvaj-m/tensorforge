@@ -3,6 +3,8 @@
 from math import isfinite
 from typing import Literal
 
+import numpy as np
+
 from tensorforge.tensor import GELUMode, Tensor
 
 
@@ -122,27 +124,35 @@ def _validate_pair(prediction: Tensor, target: Tensor, reduction: Reduction) -> 
         raise ValueError("Cannot average an empty loss")
 
 
+def _mean_input(x: Tensor, reduction: Reduction) -> Tensor:
+    """Widen half-precision inputs before element-wise mean-loss arithmetic."""
+    if reduction == "mean" and x.dtype == np.float16:
+        return x._loss_cast(np.float32)
+
+    return x
+
+
 def _residual(prediction: Tensor, target: Tensor, reduction: Reduction) -> Tensor:
     _validate_pair(prediction, target, reduction)
-    return prediction - target
+    return _mean_input(prediction, reduction) - _mean_input(target, reduction)
 
 
-def _reduce_loss(values: Tensor, reduction: Reduction) -> Tensor:
+def _reduce_loss(values: Tensor, reduction: Reduction, source: Tensor) -> Tensor:
     if reduction == "none":
         return values
 
-    return values.sum() if reduction == "sum" else values.mean()
+    return values.sum() if reduction == "sum" else values.mean()._loss_cast(source.dtype)
 
 
 def mse_loss(prediction: Tensor, target: Tensor, reduction: Reduction = "mean") -> Tensor:
     """Reduce squared errors over all elements."""
     error = _residual(prediction, target, reduction)
-    return _reduce_loss(error * error, reduction)
+    return _reduce_loss(error * error, reduction, prediction)
 
 
 def l1_loss(prediction: Tensor, target: Tensor, reduction: Reduction = "mean") -> Tensor:
     """Reduce absolute errors over all elements."""
-    return _reduce_loss(abs(_residual(prediction, target, reduction)), reduction)
+    return _reduce_loss(abs(_residual(prediction, target, reduction)), reduction, prediction)
 
 
 def _threshold(value: float, name: Literal["beta", "delta"]) -> float:
@@ -170,7 +180,7 @@ def smooth_l1_loss(
 
     error = _residual(prediction, target, reduction)
 
-    return _reduce_loss(error._robust_penalty(beta, smooth_l1=True), reduction)
+    return _reduce_loss(error._robust_penalty(beta, smooth_l1=True), reduction, prediction)
 
 
 def huber_loss(
@@ -185,7 +195,7 @@ def huber_loss(
 
     error = _residual(prediction, target, reduction)
 
-    return _reduce_loss(error._robust_penalty(delta, smooth_l1=False), reduction)
+    return _reduce_loss(error._robust_penalty(delta, smooth_l1=False), reduction, prediction)
 
 
 def binary_cross_entropy(
@@ -196,7 +206,12 @@ def binary_cross_entropy(
     """Binary cross-entropy for probabilities."""
     _validate_pair(prediction, target, reduction)
 
-    return _reduce_loss(prediction._bce(target, logits=False), reduction)
+    values = _mean_input(prediction, reduction)._bce(
+        _mean_input(target, reduction),
+        logits=False,
+    )
+
+    return _reduce_loss(values, reduction, prediction)
 
 
 def binary_cross_entropy_with_logits(
@@ -207,7 +222,12 @@ def binary_cross_entropy_with_logits(
     """Binary cross-entropy for raw scores."""
     _validate_pair(prediction, target, reduction)
 
-    return _reduce_loss(prediction._bce(target, logits=True), reduction)
+    values = _mean_input(prediction, reduction)._bce(
+        _mean_input(target, reduction),
+        logits=True,
+    )
+
+    return _reduce_loss(values, reduction, prediction)
 
 
 def _validate_ignore_index(value: int) -> None:
@@ -271,9 +291,13 @@ def cross_entropy(
     """Compute cross-entropy from raw logits and integer labels."""
     axis = _class_axis(prediction, target, reduction, ignore_index)
 
-    return prediction.log_softmax(axis)._nll(
+    logits = _mean_input(prediction, reduction)
+
+    result = logits.log_softmax(axis)._nll(
         target,
         axis,
         ignore_index,
         reduction,
     )
+
+    return result._loss_cast(prediction.dtype)

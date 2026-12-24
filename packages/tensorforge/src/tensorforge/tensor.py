@@ -525,6 +525,22 @@ class Tensor:
     def __rpow__(self, other: object) -> Tensor | NotImplementedType:
         return self._binary(other, np.power, reverse=True)
 
+    def _loss_cast(self, dtype: DTypeLike) -> Tensor:
+        """Keep the graph connected when changing loss precision."""
+        if self.dtype == dtype:
+            return self
+
+        result = Tensor(
+            self._data,
+            dtype=dtype,
+            requires_grad=is_grad_enabled() and self.requires_grad,
+        )
+
+        if result.requires_grad:
+            result._edges = (Edge(self, lambda gradient: gradient),)
+
+        return result
+
     def _nll(
         self,
         target: Tensor,
