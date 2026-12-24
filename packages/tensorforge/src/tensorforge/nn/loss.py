@@ -56,3 +56,25 @@ class BCEWithLogitsLoss(_Loss):
 
     def forward(self, prediction: Tensor, target: Tensor) -> Tensor:
         return F.binary_cross_entropy_with_logits(prediction, target, self.reduction)
+
+
+class NLLLoss(_Loss):
+    """Negative log-likelihood for class indices."""
+
+    def __init__(
+        self,
+        reduction: F.Reduction = "mean",
+        *,
+        ignore_index: int = -100,
+    ) -> None:
+        super().__init__(reduction)
+        F._validate_ignore_index(ignore_index)
+        self.ignore_index = ignore_index
+
+    def forward(self, prediction: Tensor, target: Tensor) -> Tensor:
+        return F.nll_loss(
+            prediction,
+            target,
+            self.reduction,
+            ignore_index=self.ignore_index,
+        )

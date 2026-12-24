@@ -7,7 +7,7 @@ from operator import index
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 if TYPE_CHECKING:
     from tensorforge.tensor import NumericArray
@@ -242,3 +242,29 @@ def bce_pullback(slope: ArrayLike) -> Callable[[NumericArray], NumericArray]:
     """Apply a saved local derivative to an upstream gradient."""
     saved = _array(slope)
     return lambda gradient: _array(gradient * saved)
+
+
+def nll_pullback(
+    shape: tuple[int, ...],
+    axis: int,
+    indices: NDArray[np.intp],
+    valid: NDArray[np.bool_],
+    divisor: int,
+) -> Callable[[NumericArray], NumericArray]:
+    """Each target position writes to one unique class coordinate."""
+
+    def pullback(gradient: NumericArray) -> NumericArray:
+        result = np.zeros(shape, dtype=gradient.dtype)
+
+        seed = np.where(valid, gradient, 0).astype(np.float64)
+
+        np.put_along_axis(
+            result,
+            indices,
+            np.expand_dims(-seed / divisor, axis),
+            axis=axis,
+        )
+
+        return _array(result)
+
+    return pullback

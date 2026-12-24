@@ -19,6 +19,7 @@ from tensorforge._grad_rules import (
     gelu_pullback,
     matmul_pullback,
     negative_pullback,
+    nll_pullback,
     rectifier_pullback,
     reduction_pullback,
     reshape_pullback,
@@ -523,6 +524,56 @@ class Tensor:
 
     def __rpow__(self, other: object) -> Tensor | NotImplementedType:
         return self._binary(other, np.power, reverse=True)
+
+    def _nll(
+        self,
+        target: Tensor,
+        axis: int,
+        ignore_index: int,
+        reduction: str,
+    ) -> Tensor:
+        labels = target._data
+        valid = np.asarray(labels != ignore_index)
+
+        if np.any(valid & ((labels < 0) | (labels >= self.shape[axis]))):
+            raise ValueError("Target class index out of range")
+
+        indices = np.expand_dims(
+            np.where(valid, labels, 0).astype(np.intp),
+            axis,
+        )
+
+        selected = np.take_along_axis(
+            self._data,
+            indices,
+            axis=axis,
+        ).squeeze(axis)
+
+        values = np.where(valid, np.negative(selected), 0)
+
+        divisor = int(np.count_nonzero(valid)) if reduction == "mean" else 1
+
+        if divisor == 0:
+            raise ValueError("Mean NLL requires at least one valid target")
+
+        if reduction != "none":
+            values = values.sum(dtype=np.float64) / divisor
+
+        result = Tensor(
+            values,
+            dtype=self.dtype,
+            requires_grad=is_grad_enabled() and self.requires_grad,
+        )
+
+        if result.requires_grad:
+            result._edges = (
+                Edge(
+                    self,
+                    nll_pullback(self.shape, axis, indices, valid, divisor),
+                ),
+            )
+
+        return result
 
     def _bce(self, target: Tensor, *, logits: bool) -> Tensor:
         x = self._data.astype(np.float64, copy=False)
