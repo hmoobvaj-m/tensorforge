@@ -1,6 +1,6 @@
 """Ordered neural network containers."""
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, KeysView, Mapping
 from typing import Any, Self, overload
 
 from tensorforge.nn.module import Module
@@ -139,3 +139,98 @@ class ModuleList(_OrderedModules):
 
     def forward(self, *args: Any, **kwargs: Any) -> Tensor:
         raise NotImplementedError("ModuleList has no forward pass. Call its layers explicitly.")
+
+
+class ModuleDict(Module):
+    """Register named children and let the parent select which to call."""
+
+    def __init__(
+        self,
+        modules: "Mapping[str, Module] | ModuleDict | None" = None,
+    ) -> None:
+        super().__init__()
+
+        if modules is not None:
+            self.update(modules)
+
+    def add_module(self, name: str, module: Module | None) -> None:
+        """Register an executable module under a public name."""
+        if module is None:
+            raise TypeError("ModuleDict entries must be modules")
+
+        super().add_module(name, module)
+
+    def __len__(self) -> int:
+        """Return the number of registered entries."""
+        return len(self._module_names)
+
+    def __iter__(self) -> Iterator[str]:
+        """Yield registered names in insertion order."""
+        return iter(self._module_names)
+
+    def __contains__(self, key: object) -> bool:
+        """Check membership in the registered child collection."""
+        return key in self._module_names
+
+    def __getitem__(self, key: str) -> Module:
+        """Retrieve a registered child by name."""
+        if key not in self:
+            raise KeyError(key)
+
+        return vars(self)[key]
+
+    def __setitem__(self, key: str, module: Module) -> None:
+        """Register or replace a named child."""
+        self.add_module(key, module)
+
+    def __delitem__(self, key: str) -> None:
+        """Delete a registered child without renaming other children."""
+        if key not in self:
+            raise KeyError(key)
+
+        delattr(self, key)
+
+    def keys(self) -> KeysView[str]:
+        """Return a live view of registered names."""
+        return self._module_names.keys()
+
+    def values(self) -> Iterator[Module]:
+        """Yield every registered module, including aliases."""
+        for key in self:
+            yield self[key]
+
+    def items(self) -> Iterator[tuple[str, Module]]:
+        """Yield every registered name and module pair."""
+        return self.named_children(remove_duplicate=False)
+
+    def update(
+        self,
+        modules: "Mapping[str, Module] | ModuleDict",
+    ) -> None:
+        """Restore replaced children and remove additions if registration fails."""
+        if not isinstance(modules, (Mapping, ModuleDict)):
+            raise TypeError("Expected a mapping or ModuleDict")
+
+        pending = dict(modules.items())
+
+        previous: dict[str, Module | None] = {}
+
+        try:
+            for key, module in pending.items():
+                old = self[key] if key in self else None
+
+                self[key] = module
+
+                previous[key] = old
+
+        except Exception:
+            for key, original in reversed(previous.items()):
+                if original is None:
+                    del self[key]
+                else:
+                    self[key] = original
+
+            raise
+
+    def forward(self, *args: Any, **kwargs: Any) -> Tensor:
+        raise NotImplementedError("Select a child by key before calling it")
