@@ -215,14 +215,13 @@ def _validate_ignore_index(value: int) -> None:
         raise TypeError("ignore_index must be an integer")
 
 
-def nll_loss(
+def _class_axis(
     prediction: Tensor,
     target: Tensor,
-    reduction: Reduction = "mean",
-    *,
-    ignore_index: int = -100,
-) -> Tensor:
-    """Select negative log probabilities for integer class labels."""
+    reduction: Reduction,
+    ignore_index: int,
+) -> int:
+    """Validate class-index inputs and return the class dimension."""
     _validate_reduction(reduction)
     _validate_ignore_index(ignore_index)
 
@@ -230,7 +229,7 @@ def nll_loss(
         raise TypeError("prediction and target must be tensors")
 
     if prediction.dtype.kind != "f" or target.dtype.kind not in "iu":
-        raise TypeError("Expected floating log probabilities and integer targets")
+        raise TypeError("Expected floating predictions and integer targets")
 
     if prediction.ndim == 0:
         raise ValueError("Expected a class dimension")
@@ -246,4 +245,35 @@ def nll_loss(
     if target.shape != expected:
         raise ValueError(f"Expected target shape {expected}, got {target.shape}")
 
+    return axis
+
+
+def nll_loss(
+    prediction: Tensor,
+    target: Tensor,
+    reduction: Reduction = "mean",
+    *,
+    ignore_index: int = -100,
+) -> Tensor:
+    """Select negative log probabilities for integer class labels."""
+    axis = _class_axis(prediction, target, reduction, ignore_index)
+
     return prediction._nll(target, axis, ignore_index, reduction)
+
+
+def cross_entropy(
+    prediction: Tensor,
+    target: Tensor,
+    reduction: Reduction = "mean",
+    *,
+    ignore_index: int = -100,
+) -> Tensor:
+    """Compute cross-entropy from raw logits and integer labels."""
+    axis = _class_axis(prediction, target, reduction, ignore_index)
+
+    return prediction.log_softmax(axis)._nll(
+        target,
+        axis,
+        ignore_index,
+        reduction,
+    )

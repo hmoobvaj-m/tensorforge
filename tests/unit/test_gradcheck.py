@@ -172,3 +172,19 @@ def test_nll_gradcheck() -> None:
         lambda t: tf.nn.functional.nll_loss(t.log_softmax(1), y),
         x,
     )
+
+
+def test_cross_entropy_gradcheck() -> None:
+    x = np.random.default_rng(42).normal(size=(2, 3, 2, 2))
+
+    y = tf.Tensor(
+        [
+            [[0, 1], [2, 255]],
+            [[2, 0], [1, 1]],
+        ]
+    )
+
+    check_grad(
+        lambda t: tf.nn.functional.cross_entropy(t, y, ignore_index=255),
+        x,
+    )

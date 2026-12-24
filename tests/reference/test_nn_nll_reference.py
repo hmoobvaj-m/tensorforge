@@ -16,7 +16,9 @@ from tensorforge.nn.functional import Reduction
 )
 @pytest.mark.parametrize("reduction", ["none", "sum", "mean"])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_nll(
+@pytest.mark.parametrize("raw_logits", [False, True])
+def test_class_index_loss(
+    raw_logits: bool,
     shape: tuple[int, ...],
     reduction: Reduction,
     dtype: type[np.float32] | type[np.float64],
@@ -40,15 +42,27 @@ def test_nll(
     x = tf.Tensor(data, requires_grad=True)
     u = torch.tensor(data, requires_grad=True)
 
-    a = tf.nn.NLLLoss(reduction)(
-        x.log_softmax(axis),
-        tf.Tensor(labels),
-    )
+    if raw_logits:
+        a = tf.nn.CrossEntropyLoss(reduction)(
+            x,
+            tf.Tensor(labels),
+        )
 
-    b = torch.nn.NLLLoss(reduction=reduction)(
-        u.log_softmax(axis),
-        torch.tensor(labels),
-    )
+        b = torch.nn.CrossEntropyLoss(reduction=reduction)(
+            u,
+            torch.tensor(labels),
+        )
+
+    else:
+        a = tf.nn.NLLLoss(reduction)(
+            x.log_softmax(axis),
+            tf.Tensor(labels),
+        )
+
+        b = torch.nn.NLLLoss(reduction=reduction)(
+            u.log_softmax(axis),
+            torch.tensor(labels),
+        )
 
     seed = np.arange(
         1,
