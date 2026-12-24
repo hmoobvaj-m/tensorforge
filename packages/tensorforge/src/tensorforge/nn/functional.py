@@ -1,5 +1,6 @@
 """Stateless neural network operations."""
 
+from math import isfinite
 from typing import Literal
 
 from tensorforge.tensor import GELUMode, Tensor
@@ -139,3 +140,46 @@ def mse_loss(prediction: Tensor, target: Tensor, reduction: Reduction = "mean") 
 def l1_loss(prediction: Tensor, target: Tensor, reduction: Reduction = "mean") -> Tensor:
     """Reduce absolute errors over all elements."""
     return _reduce_loss(abs(_residual(prediction, target, reduction)), reduction)
+
+
+def _threshold(value: float, name: Literal["beta", "delta"]) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{name} must be a real number")
+
+    if not isfinite(value) or value < 0 or (name == "delta" and value == 0):
+        raise ValueError(f"Expected finite {name} {'>= 0' if name == 'beta' else '> 0'}")
+
+    return float(value)
+
+
+def smooth_l1_loss(
+    prediction: Tensor,
+    target: Tensor,
+    reduction: Reduction = "mean",
+    *,
+    beta: float = 1.0,
+) -> Tensor:
+    """Smooth L1 has unit slope magnitude in the tails."""
+    beta = _threshold(beta, "beta")
+
+    if beta == 0:
+        return l1_loss(prediction, target, reduction)
+
+    error = _residual(prediction, target, reduction)
+
+    return _reduce_loss(error._robust_penalty(beta, smooth_l1=True), reduction)
+
+
+def huber_loss(
+    prediction: Tensor,
+    target: Tensor,
+    reduction: Reduction = "mean",
+    *,
+    delta: float = 1.0,
+) -> Tensor:
+    """Huber has slope magnitude delta in the tails."""
+    delta = _threshold(delta, "delta")
+
+    error = _residual(prediction, target, reduction)
+
+    return _reduce_loss(error._robust_penalty(delta, smooth_l1=False), reduction)
