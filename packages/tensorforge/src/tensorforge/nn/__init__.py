@@ -3,7 +3,7 @@
 from tensorforge.nn import functional, init
 from tensorforge.nn._state import LoadResult
 from tensorforge.nn.activation import GELU, LeakyReLU, LogSoftmax, ReLU, Sigmoid, SiLU, Softmax, Tanh
-from tensorforge.nn.container import ModuleList, Sequential
+from tensorforge.nn.container import ModuleDict, ModuleList, Sequential
 from tensorforge.nn.linear import Linear
 from tensorforge.nn.module import Module
 from tensorforge.nn.parameter import Parameter
@@ -15,6 +15,7 @@ __all__ = [
     "LoadResult",
     "LogSoftmax",
     "Module",
+    "ModuleDict",
     "ModuleList",
     "Parameter",
     "ReLU",
