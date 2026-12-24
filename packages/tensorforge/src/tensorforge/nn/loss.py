@@ -58,8 +58,8 @@ class BCEWithLogitsLoss(_Loss):
         return F.binary_cross_entropy_with_logits(prediction, target, self.reduction)
 
 
-class NLLLoss(_Loss):
-    """Negative log-likelihood for class indices."""
+class _ClassIndexLoss(_Loss):
+    """Shared configuration for integer class targets."""
 
     def __init__(
         self,
@@ -71,8 +71,24 @@ class NLLLoss(_Loss):
         F._validate_ignore_index(ignore_index)
         self.ignore_index = ignore_index
 
+
+class NLLLoss(_ClassIndexLoss):
+    """Negative log-likelihood for class indices."""
+
     def forward(self, prediction: Tensor, target: Tensor) -> Tensor:
         return F.nll_loss(
+            prediction,
+            target,
+            self.reduction,
+            ignore_index=self.ignore_index,
+        )
+
+
+class CrossEntropyLoss(_ClassIndexLoss):
+    """Multiclass cross-entropy from raw logits."""
+
+    def forward(self, prediction: Tensor, target: Tensor) -> Tensor:
+        return F.cross_entropy(
             prediction,
             target,
             self.reduction,
