@@ -14,6 +14,7 @@ from tensorforge._autograd import Edge, is_grad_enabled
 from tensorforge._autograd import backward as run_backward
 from tensorforge._grad_rules import (
     abs_pullback,
+    bce_pullback,
     binary_pullback,
     gelu_pullback,
     matmul_pullback,
@@ -522,6 +523,63 @@ class Tensor:
 
     def __rpow__(self, other: object) -> Tensor | NotImplementedType:
         return self._binary(other, np.power, reverse=True)
+
+    def _bce(self, target: Tensor, *, logits: bool) -> Tensor:
+        x = self._data.astype(np.float64, copy=False)
+        y = target._data.astype(np.float64, copy=False)
+
+        if not np.all((y >= 0) & (y <= 1)):
+            raise ValueError("BCE targets must be in [0, 1]")
+
+        if not np.isfinite(x).all():
+            raise ValueError("BCE predictions must be finite")
+
+        edges: list[Edge] = []
+
+        track_x = is_grad_enabled() and self.requires_grad
+        track_y = is_grad_enabled() and target.requires_grad
+
+        if logits:
+            with np.errstate(under="ignore"):
+                tail = np.exp(-np.abs(x))
+
+                values = np.maximum(x, 0) - x * y + np.log1p(tail)
+
+                if track_x:
+                    small = tail / (1 + tail)
+
+                    dx = np.where(
+                        x >= 0,
+                        (1 - y) - small,
+                        small - y,
+                    )
+
+                    edges.append(Edge(self, bce_pullback(dx)))
+
+            if track_y:
+                edges.append(Edge(target, bce_pullback(-x)))
+
+        else:
+            if np.any((x < 0) | (x > 1)):
+                raise ValueError("BCE probabilities must be in [0, 1]")
+
+            with np.errstate(divide="ignore"):
+                positive = np.maximum(np.log(x), -100.0)
+                negative = np.maximum(np.log1p(-x), -100.0)
+
+            values = -y * positive - (1 - y) * negative
+
+            if track_x:
+                dx = (x - y) / np.maximum(x * (1 - x), 1e-12)
+                edges.append(Edge(self, bce_pullback(dx)))
+
+            if track_y:
+                edges.append(Edge(target, bce_pullback(negative - positive)))
+
+        result = Tensor(values, dtype=self.dtype, requires_grad=bool(edges))
+        result._edges = tuple(edges)
+
+        return result
 
     def _robust_penalty(self, threshold: float, *, smooth_l1: bool) -> Tensor:
         """Evaluate a positive-threshold penalty without squaring large residuals."""

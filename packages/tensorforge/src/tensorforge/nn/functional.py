@@ -106,7 +106,7 @@ def _validate_reduction(reduction: Reduction) -> None:
         raise ValueError("Expected reduction 'none', 'sum' or 'mean'")
 
 
-def _residual(prediction: Tensor, target: Tensor, reduction: Reduction) -> Tensor:
+def _validate_pair(prediction: Tensor, target: Tensor, reduction: Reduction) -> None:
     _validate_reduction(reduction)
 
     if not isinstance(prediction, Tensor) or not isinstance(target, Tensor):
@@ -121,6 +121,9 @@ def _residual(prediction: Tensor, target: Tensor, reduction: Reduction) -> Tenso
     if reduction == "mean" and prediction.size == 0:
         raise ValueError("Cannot average an empty loss")
 
+
+def _residual(prediction: Tensor, target: Tensor, reduction: Reduction) -> Tensor:
+    _validate_pair(prediction, target, reduction)
     return prediction - target
 
 
@@ -183,3 +186,25 @@ def huber_loss(
     error = _residual(prediction, target, reduction)
 
     return _reduce_loss(error._robust_penalty(delta, smooth_l1=False), reduction)
+
+
+def binary_cross_entropy(
+    prediction: Tensor,
+    target: Tensor,
+    reduction: Reduction = "mean",
+) -> Tensor:
+    """Binary cross-entropy for probabilities."""
+    _validate_pair(prediction, target, reduction)
+
+    return _reduce_loss(prediction._bce(target, logits=False), reduction)
+
+
+def binary_cross_entropy_with_logits(
+    prediction: Tensor,
+    target: Tensor,
+    reduction: Reduction = "mean",
+) -> Tensor:
+    """Binary cross-entropy for raw scores."""
+    _validate_pair(prediction, target, reduction)
+
+    return _reduce_loss(prediction._bce(target, logits=True), reduction)
