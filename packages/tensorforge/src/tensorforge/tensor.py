@@ -21,6 +21,7 @@ from tensorforge._grad_rules import (
     rectifier_pullback,
     reduction_pullback,
     reshape_pullback,
+    robust_pullback,
     sigmoid_pullback,
     softmax_pullback,
     tanh_pullback,
@@ -521,6 +522,26 @@ class Tensor:
 
     def __rpow__(self, other: object) -> Tensor | NotImplementedType:
         return self._binary(other, np.power, reverse=True)
+
+    def _robust_penalty(self, threshold: float, *, smooth_l1: bool) -> Tensor:
+        """Evaluate a positive-threshold penalty without squaring large residuals."""
+        magnitude = np.abs(self._data.astype(np.float64, copy=False))
+        clipped = np.minimum(magnitude, threshold)
+
+        scale = clipped / threshold if smooth_l1 else clipped
+        values = (magnitude - 0.5 * clipped) * scale
+
+        result = Tensor(
+            values,
+            dtype=self.dtype,
+            requires_grad=is_grad_enabled() and self.requires_grad,
+        )
+
+        if result.requires_grad:
+            slope = np.asarray(scale, dtype=self._data.dtype)
+            result._edges = (Edge(self, robust_pullback(self._data, slope)),)
+
+        return result
 
     def abs(self) -> Tensor:
         """Element-wise magnitude for floating-point tensors."""

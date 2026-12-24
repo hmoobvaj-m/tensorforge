@@ -140,3 +140,11 @@ def test_regression_losses_gradcheck() -> None:
 
     check_grad(tf.nn.functional.mse_loss, x, y)
     check_grad(tf.nn.functional.l1_loss, x, y)
+
+
+def test_robust_losses_gradcheck() -> None:
+    x = np.array([-3.0, -0.25, 0.0, 0.25, 3.0])
+    y = np.zeros_like(x)
+
+    check_grad(tf.nn.SmoothL1Loss(beta=0.5), x, y)
+    check_grad(tf.nn.HuberLoss(delta=2.0), x, y)

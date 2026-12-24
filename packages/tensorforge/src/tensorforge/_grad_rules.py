@@ -230,3 +230,9 @@ def abs_pullback(data: NumericArray) -> Callable[[NumericArray], NumericArray]:
     """Choose the zero subgradient at the origin."""
     sign = np.sign(data)
     return lambda gradient: _array(gradient * sign)
+
+
+def robust_pullback(data: NumericArray, scale: NumericArray) -> Callable[[NumericArray], NumericArray]:
+    """Save the signed slope of the piecewise loss."""
+    slope = np.sign(data) * scale
+    return lambda gradient: _array(gradient * slope)

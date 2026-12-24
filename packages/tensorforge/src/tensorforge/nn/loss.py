@@ -24,3 +24,21 @@ class L1Loss(_Loss):
 
     def forward(self, prediction: Tensor, target: Tensor) -> Tensor:
         return F.l1_loss(prediction, target, self.reduction)
+
+
+class SmoothL1Loss(_Loss):
+    def __init__(self, reduction: F.Reduction = "mean", *, beta: float = 1.0) -> None:
+        super().__init__(reduction)
+        self.beta = F._threshold(beta, "beta")
+
+    def forward(self, prediction: Tensor, target: Tensor) -> Tensor:
+        return F.smooth_l1_loss(prediction, target, self.reduction, beta=self.beta)
+
+
+class HuberLoss(_Loss):
+    def __init__(self, reduction: F.Reduction = "mean", *, delta: float = 1.0) -> None:
+        super().__init__(reduction)
+        self.delta = F._threshold(delta, "delta")
+
+    def forward(self, prediction: Tensor, target: Tensor) -> Tensor:
+        return F.huber_loss(prediction, target, self.reduction, delta=self.delta)
