@@ -208,3 +208,42 @@ def binary_cross_entropy_with_logits(
     _validate_pair(prediction, target, reduction)
 
     return _reduce_loss(prediction._bce(target, logits=True), reduction)
+
+
+def _validate_ignore_index(value: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError("ignore_index must be an integer")
+
+
+def nll_loss(
+    prediction: Tensor,
+    target: Tensor,
+    reduction: Reduction = "mean",
+    *,
+    ignore_index: int = -100,
+) -> Tensor:
+    """Select negative log probabilities for integer class labels."""
+    _validate_reduction(reduction)
+    _validate_ignore_index(ignore_index)
+
+    if not isinstance(prediction, Tensor) or not isinstance(target, Tensor):
+        raise TypeError("prediction and target must be tensors")
+
+    if prediction.dtype.kind != "f" or target.dtype.kind not in "iu":
+        raise TypeError("Expected floating log probabilities and integer targets")
+
+    if prediction.ndim == 0:
+        raise ValueError("Expected a class dimension")
+
+    axis = 0 if prediction.ndim == 1 else 1
+    shape = prediction.shape
+
+    if shape[axis] == 0:
+        raise ValueError("Class dimension cannot be empty")
+
+    expected = shape[:axis] + shape[axis + 1 :]
+
+    if target.shape != expected:
+        raise ValueError(f"Expected target shape {expected}, got {target.shape}")
+
+    return prediction._nll(target, axis, ignore_index, reduction)

@@ -155,3 +155,20 @@ def test_bce_gradcheck() -> None:
 
     check_grad(tf.nn.BCELoss(), np.array([0.1, 0.6, 0.95]), y)
     check_grad(tf.nn.BCEWithLogitsLoss(), np.array([-3.0, 0.0, 2.0]), y)
+
+
+def test_nll_gradcheck() -> None:
+    x = np.array(
+        [
+            [1.0, -1.0, 2.0],
+            [0.0, 1.0, 2.0],
+            [2.0, 0.0, -1.0],
+        ]
+    )
+
+    y = tf.Tensor([2, -100, 0])
+
+    check_grad(
+        lambda t: tf.nn.functional.nll_loss(t.log_softmax(1), y),
+        x,
+    )
