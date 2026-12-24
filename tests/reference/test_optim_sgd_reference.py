@@ -7,8 +7,15 @@ from tensorforge import nn, optim
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-@pytest.mark.parametrize("momentum", [0.0, 0.9])
-def test_sgd_matches_torch(dtype: Any, momentum: float) -> None:
+@pytest.mark.parametrize(
+    ("momentum", "nesterov"),
+    [
+        (0.0, False),
+        (0.9, False),
+        (0.9, True),
+    ],
+)
+def test_sgd_matches_torch(dtype: Any, momentum: float, nesterov: bool) -> None:
     initial = np.array(
         [[-3.0, 0.5], [1.0, 4.0]],
         dtype=dtype,
@@ -20,9 +27,9 @@ def test_sgd_matches_torch(dtype: Any, momentum: float) -> None:
         torch.from_numpy(initial.copy()),
     )
 
-    opt = optim.SGD([p], lr=0.03, momentum=momentum)
+    opt = optim.SGD([p], lr=0.03, momentum=momentum, nesterov=nesterov)
 
-    reference = torch.optim.SGD([q], lr=0.03, momentum=momentum)
+    reference = torch.optim.SGD([q], lr=0.03, momentum=momentum, nesterov=nesterov)
 
     tol = 1e-6 if dtype == np.float32 else 1e-12
 
