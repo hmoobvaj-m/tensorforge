@@ -236,3 +236,9 @@ def robust_pullback(data: NumericArray, scale: NumericArray) -> Callable[[Numeri
     """Save the signed slope of the piecewise loss."""
     slope = np.sign(data) * scale
     return lambda gradient: _array(gradient * slope)
+
+
+def bce_pullback(slope: ArrayLike) -> Callable[[NumericArray], NumericArray]:
+    """Apply a saved local derivative to an upstream gradient."""
+    saved = _array(slope)
+    return lambda gradient: _array(gradient * saved)

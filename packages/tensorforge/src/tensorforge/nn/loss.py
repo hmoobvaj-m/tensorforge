@@ -1,4 +1,4 @@
-"""Regression loss modules."""
+"""Loss modules."""
 
 from tensorforge.nn import functional as F
 from tensorforge.nn.module import Module
@@ -42,3 +42,17 @@ class HuberLoss(_Loss):
 
     def forward(self, prediction: Tensor, target: Tensor) -> Tensor:
         return F.huber_loss(prediction, target, self.reduction, delta=self.delta)
+
+
+class BCELoss(_Loss):
+    """Binary cross-entropy for probabilities."""
+
+    def forward(self, prediction: Tensor, target: Tensor) -> Tensor:
+        return F.binary_cross_entropy(prediction, target, self.reduction)
+
+
+class BCEWithLogitsLoss(_Loss):
+    """Binary cross-entropy for raw scores."""
+
+    def forward(self, prediction: Tensor, target: Tensor) -> Tensor:
+        return F.binary_cross_entropy_with_logits(prediction, target, self.reduction)
