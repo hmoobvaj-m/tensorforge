@@ -1,5 +1,7 @@
 """Stateless neural network operations."""
 
+from typing import Literal
+
 from tensorforge.tensor import GELUMode, Tensor
 
 
@@ -93,3 +95,47 @@ def silu(x: Tensor) -> Tensor:
         raise TypeError("Expected a Tensor")
 
     return x.silu()
+
+
+type Reduction = Literal["none", "sum", "mean"]
+
+
+def _validate_reduction(reduction: Reduction) -> None:
+    if not isinstance(reduction, str) or reduction not in ("none", "sum", "mean"):
+        raise ValueError("Expected reduction 'none', 'sum' or 'mean'")
+
+
+def _residual(prediction: Tensor, target: Tensor, reduction: Reduction) -> Tensor:
+    _validate_reduction(reduction)
+
+    if not isinstance(prediction, Tensor) or not isinstance(target, Tensor):
+        raise TypeError("prediction and target must be tensors")
+
+    if prediction.shape != target.shape:
+        raise ValueError(f"Expected target shape {prediction.shape}, got {target.shape}")
+
+    if prediction.dtype.kind != "f" or prediction.dtype != target.dtype:
+        raise TypeError("prediction and target must have the same floating-point dtype")
+
+    if reduction == "mean" and prediction.size == 0:
+        raise ValueError("Cannot average an empty loss")
+
+    return prediction - target
+
+
+def _reduce_loss(values: Tensor, reduction: Reduction) -> Tensor:
+    if reduction == "none":
+        return values
+
+    return values.sum() if reduction == "sum" else values.mean()
+
+
+def mse_loss(prediction: Tensor, target: Tensor, reduction: Reduction = "mean") -> Tensor:
+    """Reduce squared errors over all elements."""
+    error = _residual(prediction, target, reduction)
+    return _reduce_loss(error * error, reduction)
+
+
+def l1_loss(prediction: Tensor, target: Tensor, reduction: Reduction = "mean") -> Tensor:
+    """Reduce absolute errors over all elements."""
+    return _reduce_loss(abs(_residual(prediction, target, reduction)), reduction)
