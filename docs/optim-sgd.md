@@ -27,13 +27,104 @@ momentum.
 
 Momentum defaults to zero, preserving plain SGD behavior.
 
+## Coupled weight decay
+
+    optimizer = optim.SGD(
+        model.parameters(),
+        lr=0.01,
+        momentum=0.9,
+        weight_decay=0.0001,
+    )
+
+The keyword-only weight_decay argument accepts a finite,
+nonnegative real scalar.
+
+Its default value is zero.
+
+Weight decay applies uniformly to eligible parameters managed
+by the optimizer, including biases.
+
+### Effective gradient
+
+The optimizer calculates:
+
+    gradient = raw_gradient + weight_decay * parameter
+
+The original gradient remains available through Parameter.grad.
+
+Regularization is applied once per optimizer step following
+gradient accumulation.
+
+### L2 regularization
+
+Coupled weight decay is mathematically equivalent to adding
+the following penalty for eligible parameters:
+
+    penalty = 0.5 * weight_decay * sum(parameter ** 2)
+
+Differentiating this penalty produces:
+
+    weight_decay * parameter
+
+When accumulating multiple backward passes, the equivalent
+penalty must be differentiated once per optimizer update.
+
+Applying both explicit L2 regularization and optimizer weight
+decay with the same coefficient doubles the contribution.
+
+### Interaction with momentum
+
+The effective gradient enters the momentum recurrence.
+
+Both classical momentum and Nesterov acceleration use the
+regularized gradient when calculating velocity.
+
+Nesterov also uses the effective gradient when calculating
+the corrected update direction.
+
+The persistent buffer stores the uncorrected velocity.
+
+### Parameter eligibility
+
+Frozen parameters and parameters with missing gradients are
+skipped.
+
+Computed zero gradients remain eligible for regularization.
+
+Zero learning rates preserve parameters and optimizer state.
+
+### Numerical precision
+
+Regularization contributions use float64 arithmetic.
+
+Candidate parameters are converted to their destination dtype
+and validated before committing updates.
+
+Numerical validation failures preserve existing parameter
+values, parameter versions and momentum buffers.
+
+### Coupled and decoupled decay
+
+Coupled decay enters gradient history.
+
+Decoupled decay applies parameter shrinkage independently of
+the gradient transformation.
+
+The two approaches can produce equivalent plain SGD updates
+but generally differ for stateful optimization algorithms.
+
+TensorForge SGD implements coupled weight decay.
+
 ## Mathematical definition
 
 For each eligible parameter, SGD computes:
 
     parameter = parameter - learning_rate * gradient
 
-The gradient is supplied by TensorForge automatic differentiation.
+The raw gradient is supplied by TensorForge automatic differentiation.
+
+When weight decay is enabled, gradient denotes the effective
+regularized gradient in the update equations.
 
 The same update supports individual examples, minibatches and
 full-batch gradient descent.
@@ -77,7 +168,11 @@ Frozen parameters do not create momentum buffers.
 
 Missing gradients preserve existing momentum history.
 
-Computed zero gradients decay existing momentum history.
+With weight decay disabled, computed zero gradients decay existing
+momentum history.
+
+With weight decay enabled, a zero raw gradient can still produce
+a nonzero regularization contribution.
 
 Calling zero_grad clears parameter gradients while preserving
 optimizer state.
@@ -128,8 +223,8 @@ The first update direction is therefore:
 
 Missing gradients leave existing momentum history unchanged.
 
-Computed zero gradients decay existing velocity and may produce
-nonzero parameter updates.
+Computed zero gradients may produce nonzero parameter updates
+through existing velocity or coupled weight decay.
 
 Calling zero_grad preserves momentum history.
 
@@ -303,8 +398,8 @@ dtype-appropriate numerical tolerances.
 
 ## Scope
 
-This implementation supports plain SGD and both momentum variants.
+This implementation supports plain SGD, classical momentum,
+Nesterov acceleration and coupled weight decay.
 
-Weight decay, learning rate
-scheduling and optimizer state serialization are separate
-development milestones.
+Learning rate scheduling, parameter groups and optimizer state
+serialization are separate development milestones.
