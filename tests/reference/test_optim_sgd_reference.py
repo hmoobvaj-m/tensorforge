@@ -15,7 +15,8 @@ from tensorforge import nn, optim
         (0.9, True),
     ],
 )
-def test_sgd_matches_torch(dtype: Any, momentum: float, nesterov: bool) -> None:
+@pytest.mark.parametrize("decay", [0.0, 0.125])
+def test_sgd_matches_torch(dtype: Any, momentum: float, nesterov: bool, decay: float) -> None:
     initial = np.array(
         [[-3.0, 0.5], [1.0, 4.0]],
         dtype=dtype,
@@ -27,9 +28,9 @@ def test_sgd_matches_torch(dtype: Any, momentum: float, nesterov: bool) -> None:
         torch.from_numpy(initial.copy()),
     )
 
-    opt = optim.SGD([p], lr=0.03, momentum=momentum, nesterov=nesterov)
+    opt = optim.SGD([p], lr=0.03, momentum=momentum, nesterov=nesterov, weight_decay=decay)
 
-    reference = torch.optim.SGD([q], lr=0.03, momentum=momentum, nesterov=nesterov)
+    reference = torch.optim.SGD([q], lr=0.03, momentum=momentum, nesterov=nesterov, weight_decay=decay)
 
     tol = 1e-6 if dtype == np.float32 else 1e-12
 

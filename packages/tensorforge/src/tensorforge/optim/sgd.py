@@ -10,10 +10,16 @@ from tensorforge.tensor import NumericArray
 
 
 class SGD(Optimizer):
-    """SGD with optional classical or Nesterov momentum."""
+    """SGD with coupled weight decay and optional classical or Nesterov momentum."""
 
     def __init__(
-        self, params: Iterable[Parameter], lr: float, *, momentum: float = 0.0, nesterov: bool = False
+        self,
+        params: Iterable[Parameter],
+        lr: float,
+        *,
+        momentum: float = 0.0,
+        nesterov: bool = False,
+        weight_decay: float = 0.0,
     ) -> None:
         if isinstance(lr, bool) or not isinstance(lr, (int, float, np.integer, np.floating)):
             raise TypeError("lr must be a real scalar")
@@ -39,9 +45,24 @@ class SGD(Optimizer):
 
         self._nesterov = nesterov
 
+        if isinstance(weight_decay, bool) or not isinstance(
+            weight_decay,
+            (int, float, np.integer, np.floating),
+        ):
+            raise TypeError("weight_decay must be a real scalar")
+
+        self._weight_decay = float(weight_decay)
+
+        if not isfinite(self._weight_decay) or self._weight_decay < 0:
+            raise ValueError("weight_decay must be finite and nonnegative")
+
         super().__init__(params)
 
         self._buffers: dict[int, np.ndarray] = {}
+
+    @property
+    def weight_decay(self) -> float:
+        return self._weight_decay
 
     @property
     def nesterov(self) -> bool:
@@ -70,20 +91,28 @@ class SGD(Optimizer):
                     raise FloatingPointError("Nonfinite SGD gradient")
 
                 work = grad._data.astype(np.float64)
+                if self.weight_decay:
+                    work += np.multiply(
+                        param._data,
+                        self.weight_decay,
+                        dtype=np.float64,
+                    )
+
                 if self.momentum:
                     key = id(param)
-
                     previous = buffers.get(key)
 
-                    if previous is not None:
-                        work += self.momentum * previous
+                    velocity = work.copy()
 
-                    buffers[key] = work.copy()
+                    if previous is not None:
+                        velocity += self.momentum * previous
+
+                    buffers[key] = velocity
 
                     if self.nesterov:
-                        # Keep the uncorrected velocity for the next step.
-                        work *= self.momentum
-                        work += grad._data
+                        work += self.momentum * velocity
+                    else:
+                        work[...] = velocity
 
                 work *= self.lr
 
