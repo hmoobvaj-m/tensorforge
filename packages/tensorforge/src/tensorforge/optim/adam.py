@@ -16,8 +16,10 @@ class _State(NamedTuple):
     second: NDArray[np.float64]
 
 
-class Adam(Optimizer):
-    """Adam with bias correction and optional coupled weight decay."""
+class _AdamBase(Optimizer):
+    """Shared moment estimates, bias correction and candidate validation."""
+
+    _decoupled: bool = False
 
     def __init__(
         self,
@@ -81,7 +83,7 @@ class Adam(Optimizer):
             for p, grad in self._iter_gradients():
                 g = grad._data.astype(np.float64)
 
-                if self.weight_decay:
+                if self.weight_decay and not self._decoupled:
                     g += np.multiply(
                         p._data,
                         self.weight_decay,
@@ -89,7 +91,7 @@ class Adam(Optimizer):
                     )
 
                 if not np.isfinite(g).all():
-                    raise FloatingPointError("Nonfinite Adam gradient")
+                    raise FloatingPointError(f"Nonfinite {type(self).__name__} gradient")
 
                 old = states.get(id(p))
 
@@ -111,7 +113,16 @@ class Adam(Optimizer):
 
                 direction = (m / (1 - b1**t)) / (np.sqrt(v / (1 - b2**t)) + self.eps)
 
-                np.subtract(p._data, self.lr * direction, out=g)
+                if self._decoupled and self.weight_decay:
+                    np.multiply(
+                        p._data,
+                        1.0 - self.lr * self.weight_decay,
+                        dtype=np.float64,
+                        out=g,
+                    )
+                    np.subtract(g, self.lr * direction, out=g)
+                else:
+                    np.subtract(p._data, self.lr * direction, out=g)
 
                 data = cast(
                     NumericArray,
@@ -119,7 +130,7 @@ class Adam(Optimizer):
                 )
 
                 if not np.isfinite(data).all():
-                    raise FloatingPointError("Nonfinite Adam parameter")
+                    raise FloatingPointError(f"Nonfinite {type(self).__name__} parameter")
 
                 pending.append((p, data))
 
@@ -127,3 +138,30 @@ class Adam(Optimizer):
             p._replace_data(data, clear_grad=False)
 
         self._state = states
+
+
+class Adam(_AdamBase):
+    """Adam with bias correction and optional coupled weight decay."""
+
+
+class AdamW(_AdamBase):
+    """Adam with decoupled weight decay."""
+
+    _decoupled: bool = True
+
+    def __init__(
+        self,
+        params: Iterable[Parameter],
+        lr: float = 0.001,
+        *,
+        betas: tuple[float, float] = (0.9, 0.999),
+        eps: float = 1e-8,
+        weight_decay: float = 0.01,
+    ) -> None:
+        super().__init__(
+            params,
+            lr,
+            betas=betas,
+            eps=eps,
+            weight_decay=weight_decay,
+        )

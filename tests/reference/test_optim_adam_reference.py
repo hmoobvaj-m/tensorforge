@@ -9,7 +9,13 @@ from tensorforge import Tensor, nn, optim
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 @pytest.mark.parametrize("decay", [0.0, 0.125])
 @pytest.mark.parametrize("betas", [(0.9, 0.999), (0.5, 0.8)])
+@pytest.mark.parametrize(
+    "decoupled",
+    [False, True],
+    ids=["adam", "adamw"],
+)
 def test_adam_reference(
+    decoupled: bool,
     dtype: Any,
     decay: float,
     betas: tuple[float, float],
@@ -19,14 +25,17 @@ def test_adam_reference(
     params = [nn.Parameter(data), nn.Parameter(data)]
     refs = [torch.nn.Parameter(torch.tensor(data)) for _ in params]
 
-    opt = optim.Adam(
+    optimizer = optim.AdamW if decoupled else optim.Adam
+    reference = torch.optim.AdamW if decoupled else torch.optim.Adam
+
+    opt = optimizer(
         params,
         lr=0.03,
         betas=betas,
         weight_decay=decay,
     )
 
-    ref = torch.optim.Adam(
+    ref = reference(
         refs,
         lr=0.03,
         betas=betas,
