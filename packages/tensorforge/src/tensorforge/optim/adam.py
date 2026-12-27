@@ -5,6 +5,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from tensorforge.nn import Parameter
+from tensorforge.optim import _state as snapshots
 from tensorforge.optim._validation import coefficient, nonnegative
 from tensorforge.optim.optimizer import Optimizer
 from tensorforge.tensor import NumericArray
@@ -64,6 +65,87 @@ class _AdamBase(Optimizer):
     @property
     def weight_decay(self) -> float:
         return self._weight_decay
+
+    def state_dict(
+        self,
+        *,
+        named_parameters: snapshots.Names = None,
+    ) -> snapshots.Snapshot:
+        config = dict(
+            lr=self.lr,
+            betas=self.betas,
+            eps=self.eps,
+            weight_decay=self.weight_decay,
+        )
+
+        slots: list[snapshots.Snapshot | None] = []
+
+        for p in self.params:
+            s = self._state.get(id(p))
+
+            slots.append(
+                None
+                if s is None
+                else dict(
+                    step=s.step,
+                    first=s.first.copy(),
+                    second=s.second.copy(),
+                )
+            )
+
+        return snapshots.pack(
+            self,
+            named_parameters,
+            config,
+            slots,
+        )
+
+    def load_state_dict(
+        self,
+        state: snapshots.Snapshot,
+        *,
+        named_parameters: snapshots.Names = None,
+    ) -> None:
+        config, slots = snapshots.unpack(
+            self,
+            state,
+            named_parameters,
+            "lr",
+            "betas",
+            "eps",
+            "weight_decay",
+        )
+
+        candidate = _AdamBase(self.params, **config)
+
+        for p, slot in zip(self.params, slots, strict=True):
+            if slot is None:
+                continue
+
+            snapshots.fields(slot, "step", "first", "second")
+
+            step = slot["step"]
+
+            if not p.requires_grad or type(step) is not int or not 1 <= step < 2**63:
+                raise ValueError("Invalid Adam step or frozen parameter")
+
+            first = snapshots.array(slot["first"], p)
+            second = snapshots.array(slot["second"], p)
+
+            if np.any(second < 0):
+                raise ValueError("Negative second moment")
+
+            candidate._state[id(p)] = _State(
+                step,
+                first,
+                second,
+            )
+
+        self._lr = candidate.lr
+        self._betas = candidate.betas
+        self._eps = candidate.eps
+        self._weight_decay = candidate.weight_decay
+        self._state = candidate._state
 
     def step(self) -> None:
         """Prepare independent candidates before publishing any updates."""

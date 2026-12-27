@@ -4,6 +4,7 @@ from typing import cast
 import numpy as np
 
 from tensorforge.nn import Parameter
+from tensorforge.optim import _state as snapshots
 from tensorforge.optim._validation import coefficient, nonnegative
 from tensorforge.optim.optimizer import Optimizer
 from tensorforge.tensor import NumericArray
@@ -53,6 +54,60 @@ class SGD(Optimizer):
     @property
     def lr(self) -> float:
         return self._lr
+
+    def state_dict(
+        self,
+        *,
+        named_parameters: snapshots.Names = None,
+    ) -> snapshots.Snapshot:
+        config = dict(
+            lr=self.lr,
+            momentum=self.momentum,
+            nesterov=self.nesterov,
+            weight_decay=self.weight_decay,
+        )
+
+        slots = [self._buffers[id(p)].copy() if id(p) in self._buffers else None for p in self.params]
+
+        return snapshots.pack(
+            self,
+            named_parameters,
+            config,
+            slots,
+        )
+
+    def load_state_dict(
+        self,
+        state: snapshots.Snapshot,
+        *,
+        named_parameters: snapshots.Names = None,
+    ) -> None:
+        config, slots = snapshots.unpack(
+            self,
+            state,
+            named_parameters,
+            "lr",
+            "momentum",
+            "nesterov",
+            "weight_decay",
+        )
+
+        candidate = SGD(self.params, **config)
+
+        for p, slot in zip(self.params, slots, strict=True):
+            if slot is None:
+                continue
+
+            if not candidate.momentum or not p.requires_grad:
+                raise ValueError("Unexpected momentum buffer")
+
+            candidate._buffers[id(p)] = snapshots.array(slot, p)
+
+        self._lr = candidate.lr
+        self._momentum = candidate.momentum
+        self._nesterov = candidate.nesterov
+        self._weight_decay = candidate.weight_decay
+        self._buffers = candidate._buffers
 
     def step(self) -> None:
         """Validate every candidate before changing any parameter."""
