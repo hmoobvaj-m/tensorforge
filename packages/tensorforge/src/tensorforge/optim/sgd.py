@@ -1,10 +1,10 @@
 from collections.abc import Iterable
-from math import isfinite
 from typing import cast
 
 import numpy as np
 
 from tensorforge.nn import Parameter
+from tensorforge.optim._validation import coefficient, nonnegative
 from tensorforge.optim.optimizer import Optimizer
 from tensorforge.tensor import NumericArray
 
@@ -21,21 +21,8 @@ class SGD(Optimizer):
         nesterov: bool = False,
         weight_decay: float = 0.0,
     ) -> None:
-        if isinstance(lr, bool) or not isinstance(lr, (int, float, np.integer, np.floating)):
-            raise TypeError("lr must be a real scalar")
-
-        self._lr = float(lr)
-
-        if not isfinite(self._lr) or self._lr < 0:
-            raise ValueError("lr must be finite and nonnegative")
-
-        if isinstance(momentum, bool) or not isinstance(momentum, (int, float, np.integer, np.floating)):
-            raise TypeError("momentum must be a real scalar")
-
-        self._momentum = float(momentum)
-
-        if not 0 <= self._momentum < 1:
-            raise ValueError("momentum must be in [0, 1)")
+        self._lr = nonnegative("lr", lr)
+        self._momentum = coefficient("momentum", momentum)
 
         if not isinstance(nesterov, bool):
             raise TypeError("nesterov must be a bool")
@@ -45,16 +32,7 @@ class SGD(Optimizer):
 
         self._nesterov = nesterov
 
-        if isinstance(weight_decay, bool) or not isinstance(
-            weight_decay,
-            (int, float, np.integer, np.floating),
-        ):
-            raise TypeError("weight_decay must be a real scalar")
-
-        self._weight_decay = float(weight_decay)
-
-        if not isfinite(self._weight_decay) or self._weight_decay < 0:
-            raise ValueError("weight_decay must be finite and nonnegative")
+        self._weight_decay = nonnegative("weight_decay", weight_decay)
 
         super().__init__(params)
 
