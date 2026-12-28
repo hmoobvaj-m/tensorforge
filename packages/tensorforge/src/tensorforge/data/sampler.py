@@ -98,3 +98,54 @@ class RandomSampler(Sampler[int]):
 
         else:
             yield from map(int, self._rng.choice(self._size, self._count, replace=False))
+
+
+class BatchSampler(Sampler[list[int]]):
+    """Group consecutive sampler positions into independently owned lists."""
+
+    def __init__(self, sampler: Sampler[int], batch_size: int, drop_last: bool = False) -> None:
+        if not isinstance(sampler, Sampler) or isinstance(sampler, BatchSampler):
+            raise TypeError("Expected an unbatched Sampler")
+
+        if isinstance(batch_size, bool) or not isinstance(batch_size, (int, np.integer)):
+            raise TypeError("batch_size must be an integer")
+
+        if batch_size <= 0:
+            raise ValueError("batch_size must be positive")
+
+        if not isinstance(drop_last, bool):
+            raise TypeError("drop_last must be a bool")
+
+        self._sampler = sampler
+        self._batch_size = int(batch_size)
+        self._drop_last = drop_last
+
+    @property
+    def sampler(self) -> Sampler[int]:
+        return self._sampler
+
+    @property
+    def batch_size(self) -> int:
+        return self._batch_size
+
+    @property
+    def drop_last(self) -> bool:
+        return self._drop_last
+
+    def __len__(self) -> int:
+        full, remainder = divmod(len(self.sampler), self.batch_size)
+
+        return full + int(bool(remainder) and not self.drop_last)
+
+    def __iter__(self) -> Iterator[list[int]]:
+        batch: list[int] = []
+
+        for position in self.sampler:
+            batch.append(position)
+
+            if len(batch) == self.batch_size:
+                yield batch
+                batch = []
+
+        if batch and not self.drop_last:
+            yield batch
