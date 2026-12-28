@@ -1,8 +1,9 @@
 from tensorforge.data.dataset import Dataset, TensorDataset
-from tensorforge.data.sampler import RandomSampler, Sampler, SequentialSampler
+from tensorforge.data.sampler import BatchSampler, RandomSampler, Sampler, SequentialSampler
 from tensorforge.data.subset import Subset, random_split
 
 __all__ = [
+    "BatchSampler",
     "Dataset",
     "RandomSampler",
     "Sampler",
