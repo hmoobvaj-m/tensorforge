@@ -1,0 +1,100 @@
+"""Sampling policies for finite datasets."""
+
+import sys
+from abc import ABC, abstractmethod
+from collections.abc import Iterator
+
+import numpy as np
+
+from tensorforge.data.dataset import Dataset
+
+
+class Sampler[Item](ABC):
+    """A repeatable source of indices or batches with a known length."""
+
+    @abstractmethod
+    def __len__(self) -> int:
+        """Return the number of items per traversal."""
+
+    @abstractmethod
+    def __iter__(self) -> Iterator[Item]:
+        """Start a new traversal."""
+
+
+def _size(dataset: Dataset[object]) -> int:
+    if not isinstance(dataset, Dataset):
+        raise TypeError("Expected a Dataset")
+
+    return len(dataset)
+
+
+class SequentialSampler(Sampler[int]):
+    """Visit every local position in ascending order."""
+
+    def __init__(self, dataset: Dataset[object]) -> None:
+        self._size = _size(dataset)
+
+    def __len__(self) -> int:
+        return self._size
+
+    def __iter__(self) -> Iterator[int]:
+        return iter(range(self._size))
+
+
+class RandomSampler(Sampler[int]):
+    """Draw uniform local positions from a fixed-size dataset."""
+
+    def __init__(
+        self,
+        dataset: Dataset[object],
+        *,
+        replacement: bool = False,
+        num_samples: int | None = None,
+        generator: np.random.Generator | None = None,
+    ) -> None:
+        size = _size(dataset)
+
+        if not isinstance(replacement, bool):
+            raise TypeError("replacement must be a bool")
+
+        if generator is not None and not isinstance(generator, np.random.Generator):
+            raise TypeError("Expected a NumPy Generator")
+
+        count = size if num_samples is None else num_samples
+
+        if isinstance(count, bool) or not isinstance(count, (int, np.integer)):
+            raise TypeError("num_samples must be an integer")
+
+        count = int(count)
+
+        if not 0 <= count <= sys.maxsize:
+            raise ValueError("num_samples must be a valid nonnegative length")
+
+        if size == 0 and count:
+            raise ValueError("Cannot draw from an empty dataset")
+
+        if not replacement and count > size:
+            raise ValueError("Cannot exceed dataset size without replacement")
+
+        self._size = size
+        self._count = count
+        self._replacement = replacement
+        self._rng = np.random.default_rng() if generator is None else generator
+
+    def __len__(self) -> int:
+        return self._count
+
+    def __iter__(self) -> Iterator[int]:
+        if not self._count:
+            return
+
+        if self._replacement:
+            for start in range(0, self._count, 1024):
+                count = min(1024, self._count - start)
+                yield from self._rng.integers(self._size, size=count).tolist()
+
+        elif self._count == self._size:
+            yield from map(int, self._rng.permutation(self._size))
+
+        else:
+            yield from map(int, self._rng.choice(self._size, self._count, replace=False))
