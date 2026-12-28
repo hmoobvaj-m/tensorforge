@@ -1,6 +1,6 @@
 """Neural network components."""
 
-from tensorforge.nn import functional, init
+from tensorforge.nn import functional, init, utils
 from tensorforge.nn._state import LoadResult
 from tensorforge.nn.activation import GELU, LeakyReLU, LogSoftmax, ReLU, Sigmoid, SiLU, Softmax, Tanh
 from tensorforge.nn.container import ModuleDict, ModuleList, Sequential
@@ -44,4 +44,5 @@ __all__ = [
     "Tanh",
     "functional",
     "init",
+    "utils",
 ]
