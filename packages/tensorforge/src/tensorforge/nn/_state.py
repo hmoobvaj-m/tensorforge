@@ -40,6 +40,22 @@ def snapshot(root: Module) -> dict[str, Tensor]:
 
 
 def restore(root: Module, state: Mapping[str, Tensor], *, strict: bool) -> LoadResult:
+    report, plan = prepare(root, state, strict=strict)
+
+    apply(plan)
+
+    return report
+
+
+type Plan = dict[int, tuple[str, Tensor, NumericArray]]
+
+
+def prepare(
+    root: Module,
+    state: Mapping[str, Tensor],
+    *,
+    strict: bool,
+) -> tuple[LoadResult, Plan]:
     if not isinstance(strict, bool):
         raise TypeError("strict must be a bool")
 
@@ -94,7 +110,9 @@ def restore(root: Module, state: Mapping[str, Tensor], *, strict: bool) -> LoadR
 
         plan[id(dest)] = (key, dest, data)
 
+    return report, plan
+
+
+def apply(plan: Plan) -> None:
     for _, dest, data in plan.values():
         dest._replace_data(data)
-
-    return report

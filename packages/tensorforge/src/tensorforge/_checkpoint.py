@@ -133,6 +133,15 @@ def load(
     max_bytes: int = _DEFAULT_BYTES,
 ) -> dict[str, Tensor]:
     """Decode an in-memory snapshot of a bounded SafeTensors file."""
+    return _read(path, max_bytes, require_crc=False)
+
+
+def _read(
+    path: str | Path,
+    max_bytes: int,
+    *,
+    require_crc: bool,
+) -> dict[str, Tensor]:
     if type(max_bytes) is not int or max_bytes <= 0:
         raise ValueError("max_bytes must be a positive integer")
 
@@ -148,6 +157,9 @@ def load(
         raise ValueError("Checkpoint size changed during read")
 
     meta = _header(data)
+
+    if require_crc and "tensorforge.crc32" not in meta:
+        raise ValueError("Missing training checkpoint checksum")
 
     try:
         arrays = decode(data)
