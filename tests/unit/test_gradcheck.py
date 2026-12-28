@@ -188,3 +188,10 @@ def test_cross_entropy_gradcheck() -> None:
         lambda t: tf.nn.functional.cross_entropy(t, y, ignore_index=255),
         x,
     )
+
+
+def test_indexing_gradcheck() -> None:
+    check_grad(
+        lambda x: (x[::-1, None, 1::2] ** 2).sum() + x[0, 1] * 3,
+        np.arange(12, dtype=np.float64).reshape(3, 4) / 5,
+    )
