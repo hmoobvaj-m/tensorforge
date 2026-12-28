@@ -281,3 +281,12 @@ def indexing_pullback(shape: tuple[int, ...], key: BasicIndex) -> Callable[[Nume
         return result
 
     return backward
+
+
+def stack_pullback(axis: int, position: int) -> Callable[[NumericArray], NumericArray]:
+    key = (slice(None),) * axis + (position,)
+
+    def backward(gradient: NumericArray) -> NumericArray:
+        return _array(gradient[key])
+
+    return backward
