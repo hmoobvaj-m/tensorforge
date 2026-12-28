@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from operator import index
+from types import EllipsisType
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -268,3 +269,15 @@ def nll_pullback(
         return _array(result)
 
     return pullback
+
+
+BasicIndex = tuple[int | slice | EllipsisType | None, ...]
+
+
+def indexing_pullback(shape: tuple[int, ...], key: BasicIndex) -> Callable[[NumericArray], NumericArray]:
+    def backward(gradient: NumericArray) -> NumericArray:
+        result = np.zeros(shape, dtype=gradient.dtype)
+        result[key] = gradient
+        return result
+
+    return backward

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from math import erfc, sqrt
 from operator import index
-from types import NotImplementedType
+from types import EllipsisType, NotImplementedType
 from typing import Literal, cast
 
 import numpy as np
@@ -13,10 +13,12 @@ from numpy.typing import ArrayLike, DTypeLike, NDArray
 from tensorforge._autograd import Edge, is_grad_enabled
 from tensorforge._autograd import backward as run_backward
 from tensorforge._grad_rules import (
+    BasicIndex,
     abs_pullback,
     bce_pullback,
     binary_pullback,
     gelu_pullback,
+    indexing_pullback,
     matmul_pullback,
     negative_pullback,
     nll_pullback,
@@ -94,10 +96,33 @@ def _gelu_mode(mode: GELUMode) -> GELUMode:
     return mode
 
 
+def _index_integer(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+        raise TypeError("Expected a non-boolean integer index")
+    return index(value)
+
+
+def _basic_index(key: object) -> BasicIndex:
+    parts = key if isinstance(key, tuple) else (key,)
+    normalized: list[int | slice | EllipsisType | None] = []
+
+    for part in parts:
+        if part is None or isinstance(part, EllipsisType):
+            normalized.append(part)
+        elif isinstance(part, slice):
+            bounds = (part.start, part.stop, part.step)
+            normalized.append(slice(*(None if v is None else _index_integer(v) for v in bounds)))
+        else:
+            normalized.append(_index_integer(part))
+
+    return tuple(normalized)
+
+
 class Tensor:
     """A multidimensional numerical array with independently owned CPU storage."""
 
     __array_ufunc__ = None
+    __iter__ = None  # Disable implicit sequence iteration through __getitem__.
 
     def __init__(
         self, data: ArrayLike, *, dtype: DTypeLike | None = None, requires_grad: bool = False
@@ -221,6 +246,16 @@ class Tensor:
 
         if result.requires_grad:
             result._edges = (Edge(self, reduction_pullback(op, self._data, result._data, axes)),)
+
+        return result
+
+    def __getitem__(self, key: object) -> Tensor:
+        """Select a basic index into independent tensor storage."""
+        selection = _basic_index(key)
+        result = Tensor(self._data[selection], requires_grad=is_grad_enabled() and self.requires_grad)
+
+        if result.requires_grad:
+            result._edges = (Edge(self, indexing_pullback(self.shape, selection)),)
 
         return result
 
