@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from math import erfc, sqrt
 from operator import index
 from types import EllipsisType, NotImplementedType
@@ -28,6 +29,7 @@ from tensorforge._grad_rules import (
     robust_pullback,
     sigmoid_pullback,
     softmax_pullback,
+    stack_pullback,
     tanh_pullback,
     transpose_pullback,
 )
@@ -740,3 +742,51 @@ class Tensor:
         if not isinstance(other, Tensor):
             return NotImplemented
         return other.matmul(self)
+
+
+def stack(tensors: Iterable[Tensor], axis: int = 0) -> Tensor:
+    """Join equally shaped tensors of one dtype along a new axis."""
+    inputs = tuple(tensors)
+
+    if not inputs:
+        raise ValueError("stack requires at least one tensor")
+
+    first = inputs[0]
+
+    for item in inputs:
+        if not isinstance(item, Tensor):
+            raise TypeError("stack expects Tensor inputs")
+
+        if item.shape != first.shape:
+            raise ValueError("stack requires identical shapes")
+
+        if item.dtype != first.dtype:
+            raise TypeError("stack requires identical dtypes")
+
+    dim = _index_integer(axis)
+    rank = first.ndim + 1
+
+    if not -rank <= dim < rank:
+        raise IndexError("stack axis out of range")
+
+    dim %= rank
+
+    data = np.stack(
+        [item._data for item in inputs],
+        axis=dim,
+    )
+
+    track = is_grad_enabled() and any(item.requires_grad for item in inputs)
+
+    result = Tensor(
+        data,
+        dtype=first.dtype,
+        requires_grad=track,
+    )
+
+    if track:
+        result._edges = tuple(
+            Edge(item, stack_pullback(dim, i)) for i, item in enumerate(inputs) if item.requires_grad
+        )
+
+    return result

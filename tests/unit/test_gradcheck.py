@@ -195,3 +195,11 @@ def test_indexing_gradcheck() -> None:
         lambda x: (x[::-1, None, 1::2] ** 2).sum() + x[0, 1] * 3,
         np.arange(12, dtype=np.float64).reshape(3, 4) / 5,
     )
+
+
+def test_stack_gradcheck() -> None:
+    check_grad(
+        lambda a, b: (tf.stack([a, b, a], axis=-2) ** 2).sum(),
+        np.arange(6, dtype=np.float64).reshape(2, 3) / 5,
+        np.ones((2, 3), dtype=np.float64),
+    )
