@@ -149,3 +149,47 @@ class BatchSampler(Sampler[list[int]]):
 
         if batch and not self.drop_last:
             yield batch
+
+
+def _nonnegative_int(value: int, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+        raise TypeError(f"{name} must be an integer")
+
+    if value < 0:
+        raise ValueError(f"{name} must be nonnegative")
+
+    return int(value)
+
+
+class EpochRandomSampler(Sampler[int]):
+    """Shuffle all local positions reproducibly for an explicit epoch."""
+
+    def __init__(self, dataset: Dataset[object], *, seed: int) -> None:
+        self._size = _size(dataset)
+        self._seed = _nonnegative_int(seed, "seed")
+        self._epoch = 0
+
+    @property
+    def seed(self) -> int:
+        return self._seed
+
+    @property
+    def epoch(self) -> int:
+        return self._epoch
+
+    def set_epoch(self, epoch: int) -> None:
+        """Select the order for new sampler iterators."""
+        self._epoch = _nonnegative_int(epoch, "epoch")
+
+    def __len__(self) -> int:
+        return self._size
+
+    def __iter__(self) -> Iterator[int]:
+        sequence = np.random.SeedSequence(
+            self.seed,
+            spawn_key=(self.epoch,),
+        )
+
+        rng = np.random.Generator(np.random.PCG64(sequence))
+
+        return map(int, rng.permutation(self._size))
